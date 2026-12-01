@@ -4585,3 +4585,14 @@ and (orientation: landscape) {
 
 /* a setting's one-line explanation, under its name (Spiral Rescue) */
 .option--hint { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; opacity: 0.6; line-height: 1.35; text-transform: none; letter-spacing: 0; }
+
+/* the FTP line across the ride screen's workout graph (views/workout-graph.js) */
+workout-graph { position: relative; }
+.workout-graph--ftp {
+    position: absolute; left: 0; right: 0; height: 0; z-index: 3; pointer-events: none;
+    border-top: 1.5px dashed rgba(255, 255, 255, 0.75);
+}
+.workout-graph--ftp span {
+    position: absolute; right: 6px; bottom: 3px; font-size: 12px; line-height: 1; font-weight: 700;
+    letter-spacing: 0.04em; color: #fff; padding: 2px 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.55);
+}

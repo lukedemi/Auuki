@@ -290,6 +290,16 @@ class WorkoutGraph extends HTMLElement {
                 `<polyline fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" points=""/></svg>`);
             this.dom.actual = this.querySelector('.workout-graph--actual polyline');
             this.drawActual();
+
+            // your FTP across the intervals (rider, Dec 1, 2026: "an FTP line on
+            // your interval section so it's clear how these intervals relate to
+            // your current FTP"), at the height the bars give that power
+            const ftp = this.ftp || models.ftp.default;
+            if(ftp > 0) {
+                const y = powerToHeight(ftp, this.maxPower, this.viewPort);
+                this.insertAdjacentHTML('beforeend',
+                    `<div class="workout-graph--ftp" style="bottom:${y.toFixed(1)}px"><span>FTP ${Math.round(ftp)}</span></div>`);
+            }
         }
 
         if(equals(this.type, 'course')) {

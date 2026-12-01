@@ -277,7 +277,7 @@
                             <!-- Lap: every number about this interval in one place (rider, Nov 13,
                                  2026); the desktop layout shows it, the others keep their tiles -->
                             <section class="lap-section" id="lap-section" aria-label="Lap">
-                                <h2 class="lap-section--heading">Lap</h2>
+                                <h2 class="lap-section--heading"><lap-heading>Lap</lap-heading></h2>
                                 <div class="lap-tile lap-tile--interval">
                                     <h3 class="lap-tile--heading">Interval Left <interval-extend seconds="300"></interval-extend></h3>
                                     <interval-time class="lap-tile--value">--:--</interval-time>
@@ -605,6 +605,8 @@
                          rider's Strava and the group ride box live inside it. -->
                     <home-today>
                         <move-in></move-in>
+                        <!-- the group rides you're hosting, until they're over (views/my-group-rides.js) -->
+                        <my-group-rides></my-group-rides>
                         <div class="ht--top">
                             <section class="ht--hero"></section>
                             <aside class="ht--side"><div class="ht--week"></div><strava-home></strava-home></aside>
