@@ -15,6 +15,7 @@
 
 import { xf } from '../functions.js';
 import { status } from '../group/riders.js';
+import { tileLayout } from '../group/layout.js';
 import { rememberHosted } from './my-group-rides.js';
 import { rideLink } from '../group/group.js';
 import { FLAVOR } from '../flavor.js';
@@ -146,8 +147,8 @@ group-panel { position: absolute; inset: 0; z-index: 3; display: none; flex-dire
     font: 14px/1.3 system-ui, sans-serif; color: var(--foreground-color, #eee); }
 body.group-mode group-panel { display: flex; }
 body.group-mode #graph-power live-chart, body.group-mode #graph-power room-status { visibility: hidden; }
-group-panel .gp--grid { flex: 1; min-height: 0; display: grid; gap: 8px; grid-auto-rows: minmax(0, 1fr);
-    grid-template-columns: repeat(var(--gp-cols, 2), minmax(0, 1fr)); }
+group-panel .gp--grid { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px; align-content: center; justify-content: center; }
+group-panel .gp--grid > .gp--tile { flex: none; width: var(--gp-w, 320px); height: var(--gp-h, 180px); }
 group-panel .gp--tile { --rc: #6b7280; position: relative; border-radius: 10px; overflow: hidden; min-height: 0;
     background: radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--rc) 22%, #121214), #0d0d0f 72%); }
 group-panel .gp--tile.me { outline: 2px solid color-mix(in srgb, var(--rc) 80%, transparent); outline-offset: -2px; }
@@ -164,7 +165,6 @@ group-panel .gp--top, group-panel .gp--bottom { display: flex; justify-content: 
 group-panel .gp--num { font-size: clamp(1.7em, 2.6vw, 2.6em); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
 group-panel .gp--num small { font-size: .42em; font-weight: 600; opacity: .8; margin-left: 3px; }
 group-panel .gp--hr { color: #ff5a5f; }
-group-panel .gp--hr small { color: var(--foreground-color, #eee); }
 group-panel .gp--name { font-size: clamp(1.15em, 1.5vw, 1.5em); font-weight: 700; flex: 1; min-width: 0;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
 group-panel .gp--name em { font-style: normal; font-weight: 500; opacity: .7; font-size: .8em; }
@@ -298,16 +298,12 @@ class GroupPanel extends HTMLElement {
     render() {
         if(!this.riders || !document.body.classList.contains('group-mode')) return;
         const list = this.riders.list().filter((r) => r.connected || r.me || this.riders.age(r) < 60);
-        // the columns that keep tiles closest to 16:9
-        const box = this.$grid.getBoundingClientRect();
-        let best = 1, bestScore = Infinity;
-        for(let c = 1; c <= Math.max(1, list.length); c++) {
-            const rows = Math.ceil(list.length / c);
-            const w = box.width / c, h = box.height / rows;
-            const score = Math.abs(Math.log((w / h) / (16 / 9)));
-            if(score < bestScore) { best = c; bestScore = score; }
-        }
-        this.$grid.style.setProperty('--gp-cols', best);
+        // tiles the shape of a camera's picture (rider, Dec 1, 2026), as
+        // big as the space allows: the column count that gives the largest
+        const {cols, w, h} = tileLayout(this.$grid.getBoundingClientRect(), list.length);
+        this.$grid.style.setProperty('--gp-cols', cols);
+        this.$grid.style.setProperty('--gp-w', `${w}px`);
+        this.$grid.style.setProperty('--gp-h', `${h}px`);
 
         const ids = new Set(list.map((r) => r.id));
         for(const [id, t] of this.tiles) if(!ids.has(id)) { t.el.remove(); this.tiles.delete(id); }
@@ -336,7 +332,7 @@ class GroupPanel extends HTMLElement {
         const last3 = r.history.slice(-3).map((x) => x[1]).filter((x) => x !== null);
         const w3 = last3.length ? Math.round(last3.reduce((a, b) => a + b, 0) / last3.length) : (s.w ?? null);
         t.w.innerHTML = w3 === null ? '--' : `${w3}<small>W</small>`;
-        t.hr.innerHTML = s.hr ? `♥ ${s.hr}<small>bpm</small>` : '';
+        t.hr.textContent = s.hr ? `♥ ${s.hr}` : '';
     }
 }
 customElements.define('group-panel', GroupPanel);

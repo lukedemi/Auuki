@@ -15,3 +15,24 @@ describe('lap heading', () => {
         expect(lapHeading({groupPhase: 'workout', workoutStatus: 'started', intervalIndex: 0, count: 3})).toBe('Interval 1 of 3');
     });
 });
+
+import { tileLayout } from '../../src/group/layout.js';
+
+describe('tile layout', () => {
+    const shape = ({w, h}) => w / h;
+    test('every tile is the camera\'s shape', () => {
+        for(const n of [1, 2, 3, 5, 8, 10]) {
+            const t = tileLayout({width: 1390, height: 810}, n);
+            expect(shape(t)).toBeCloseTo(16 / 9, 1);
+        }
+    });
+    test('the column count that makes them biggest, and they fit', () => {
+        const box = {width: 1390, height: 810};
+        expect(tileLayout(box, 1)).toMatchObject({cols: 1});
+        expect(tileLayout(box, 4)).toMatchObject({cols: 2});
+        const five = tileLayout(box, 5);
+        const rows = Math.ceil(5 / five.cols);
+        expect(five.cols * five.w + (five.cols - 1) * 8).toBeLessThanOrEqual(box.width);
+        expect(rows * five.h + (rows - 1) * 8).toBeLessThanOrEqual(box.height);
+    });
+});
