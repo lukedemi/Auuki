@@ -73,7 +73,7 @@ class Watch {
             if(state === 'paused' && self.state !== 'paused') self.pausedAt = Date.now();
             self.state = state;
         });
-        xf.sub('db:cadence',         rpm => { self.cadence = rpm; });
+        xf.sub('db:cadence',         rpm => { self.cadence = rpm; if(rpm > 0) self.cadenceAt = Date.now(); });
         xf.sub('db:groupMode',          on => { self.groupMode     = on; });
         xf.sub('db:workoutStatus',   state => {
             self.stateWorkout = state;
@@ -144,7 +144,7 @@ class Watch {
         return this.state;
     }
     isPedallingThroughPause(power, now = Date.now()) {
-        return pedallingThroughPause({power, cadence: this.cadence, pausedAt: this.pausedAt, now});
+        return pedallingThroughPause({power, cadence: this.cadence, cadenceAt: this.cadenceAt, pausedAt: this.pausedAt, now});
     }
     onSources(value) {
         this.autoPause = value.autoPause ?? this.autoPause;

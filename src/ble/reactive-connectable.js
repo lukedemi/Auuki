@@ -1,5 +1,6 @@
 import { equals, exists, isArray, xf, print, } from '../functions.js';
 import { models } from '../models/models.js';
+import { liveSources } from './live-sources.js';
 import Connectable from './connectable.js';
 import { webBle } from './web-ble.js';
 import { Device, Status, ControlMode, } from './enums.js';
@@ -156,7 +157,11 @@ function ReactiveConnectable(args = {}) {
             xf.dispatch(`${identifier}:power`, data.power);
         }
 
-        if('power' in data && models.sources.isSource('power', identifier)) {
+        // the device picked in Settings, or the trainer while that one isn't
+        // connected (live-sources.js)
+        const takes = (path) => liveSources.takes(path, identifier, models.sources.state?.[path]);
+
+        if('power' in data && takes('power')) {
             xf.dispatch(`power`, data.power);
         }
 
@@ -169,11 +174,11 @@ function ReactiveConnectable(args = {}) {
             xf.dispatch('balance', data.pedalPowerBalance);
         }
 
-        if('cadence' in data && models.sources.isSource('cadence', identifier)) {
+        if('cadence' in data && takes('cadence')) {
             xf.dispatch(`cadence`, data.cadence);
         }
 
-        if('speed' in data && models.sources.isSource('speed', identifier)) {
+        if('speed' in data && takes('speed')) {
             xf.dispatch(`speed`, models.speed.kmhToMps(data.speed));
         }
 

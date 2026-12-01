@@ -2,9 +2,10 @@ import { pedallingThroughPause, RESUME_GRACE_S, RESUME_AFTER_S } from '../src/pa
 
 // the watch's count (watch.js onPower1s): RESUME_AFTER_S readings in a row resume
 function replay(readings, pausedAt = 0) {
-    let n = 0;
+    let n = 0, cadenceAt = 0;
     for(const [t, power, cadence] of readings) {
-        if(pedallingThroughPause({power, cadence, pausedAt, now: t * 1000})) {
+        if(cadence > 0) cadenceAt = t * 1000;      // as watch.js keeps it
+        if(pedallingThroughPause({power, cadence, cadenceAt, pausedAt, now: t * 1000})) {
             if(++n >= RESUME_AFTER_S) return t;
         } else n = 0;
     }
@@ -27,5 +28,23 @@ describe('pedalling ends a pause you set', () => {
     test('pedalling for real after the grace resumes after five seconds of it', () => {
         const ride = Array.from({length: 20}, (_, i) => [i + 1, 120, 85]);
         expect(replay(ride)).toBe(RESUME_GRACE_S + RESUME_AFTER_S - 1);
+    });
+});
+
+describe('riding with no cadence at all', () => {
+    // Dec 1, 2026: the pedals didn't connect and the trainer sent no cadence,
+    // so a paused ride could never be pedalled back to life
+    test('power alone resumes it', () => {
+        const ride = Array.from({length: 20}, (_, i) => [i + 1, 150, 0]);
+        expect(replay(ride)).toBe(RESUME_GRACE_S + RESUME_AFTER_S - 1);
+    });
+    test('but not on a trickle of watts', () => {
+        const drift = Array.from({length: 20}, (_, i) => [i + 1, 45, 0]);
+        expect(replay(drift)).toBe(null);
+    });
+    test('a cadence that was reporting still counts until it has been quiet a while', () => {
+        // pedals reporting 18 rpm (feet drifting) until 10 s, then gone: power alone after 5 s quiet
+        const r = [...Array.from({length: 10}, (_, i) => [i + 1, 90, 18]), ...Array.from({length: 20}, (_, i) => [i + 11, 90, 0])];
+        expect(replay(r)).toBe(10 + 5 + RESUME_AFTER_S - 1);
     });
 });
