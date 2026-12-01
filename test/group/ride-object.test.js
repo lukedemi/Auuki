@@ -100,9 +100,9 @@ describe('GroupRide', () => {
         await init(ride);
         const a = await connect(ride, ctx, 'r_a');
         const b = await connect(ride, ctx, 'r_b');
-        await msg(ride, a, {type: 's', w: 250, hr: 150, cad: 90, tgt: 250, ftp: 280, st8: 'r'});
+        await msg(ride, a, {type: 's', w: 250, hr: 150, cad: 90, tgt: 250, ftp: 280, st8: 'r', int: 105});
         const first = b.last('tick');
-        expect(first.riders.r_a).toMatchObject({w: 250, hr: 150, cad: 90, tgt: 250, ftp: 280, st8: 'r'});
+        expect(first.riders.r_a).toMatchObject({w: 250, hr: 150, cad: 90, tgt: 250, ftp: 280, st8: 'r', int: 105});
         at(now() + 300);
         await msg(ride, b, {type: 's', w: 180});
         expect(b.sent.filter(m => m.type === 'tick').length).toBe(1);   // too soon for another
@@ -118,7 +118,7 @@ describe('GroupRide', () => {
         await init(ride);
         const a = await connect(ride, ctx, 'r_a');
         await msg(ride, a, {type: 's', w: 99999, hr: 'x', st8: '<script>'});
-        expect(a.last('tick').riders.r_a).toMatchObject({w: 0, hr: null, st8: 'r'});
+        expect(a.last('tick').riders.r_a).toMatchObject({w: 0, hr: null, st8: 'r', int: 100});
     });
 
     test('ping is answered with server time', async () => {
@@ -169,21 +169,6 @@ describe('GroupRide', () => {
         b.close(1006);
         await ride.webSocketClose(b);
         expect(a.last('roster').roster.r_b.connected).toBe(false);
-    });
-
-    test('only the host can remove someone, and they stay removed', async () => {
-        const {ride, ctx} = make();
-        await init(ride);
-        const host = await connect(ride, ctx, 'r_h', 'Host', true);
-        const a = await connect(ride, ctx, 'r_a');
-        const b = await connect(ride, ctx, 'r_b');
-        await msg(ride, a, {type: 'kick', id: 'r_b'});
-        expect(b.readyState).toBe(1);
-        await msg(ride, host, {type: 'kick', id: 'r_b'});
-        expect(b.closedWith).toBe(CLOSE.removed);
-        expect(host.last('roster').roster.r_b).toBeUndefined();
-        const again = await connect(ride, ctx, 'r_b');
-        expect(again.closedWith).toBe(CLOSE.removed);
     });
 
     test('the host closing ends it for everyone and writes the record', async () => {

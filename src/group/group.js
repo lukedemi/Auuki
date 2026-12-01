@@ -76,7 +76,7 @@ export function GroupController(deps = {}) {
     let summarySent = false;
     let media = null;
     const mine = [];           // my last 10 min, [[t, w, hr, cad, tgt]], for hello
-    const db = {power1s: 0, heartRate: 0, cadence: 0, powerTarget: 0, ftp: 0, watchStatus: 'stopped', workoutStatus: 'stopped'};
+    const db = {power1s: 0, heartRate: 0, cadence: 0, powerTarget: 0, ftp: 0, intensity: 100, watchStatus: 'stopped', workoutStatus: 'stopped'};
 
     // ---- storage ----
     const storeKey = () => `${STORE_PREFIX}${link.id}`;
@@ -131,17 +131,17 @@ export function GroupController(deps = {}) {
 
         if(ride.closed) return setStage('ended', {error: 'This ride is over.'});
         // back after a reload, mid-ride: straight in
-        if(saved.token && !saved.left) return join({name: saved.name, shareHr: saved.shareHr, auto: true});
+        if(saved.token && !saved.left) return join({name: saved.name, auto: true});
         setStage('join');
     }
 
     // ---- joining ----
 
-    async function join({name, shareHr = true, auto = false} = {}) {
+    async function join({name, auto = false} = {}) {
         if(!ride) return;
         name = String(name ?? '').trim().slice(0, 32);
         try { storage.setItem(NAME_KEY, name); } catch(_) {}
-        Object.assign(saved, {name, shareHr: shareHr !== false, left: false});
+        Object.assign(saved, {name, left: false});
         save();
         try {
             const res = await fetchImpl(`/api/group/${link.id}/join`, {
@@ -168,6 +168,9 @@ export function GroupController(deps = {}) {
         riders.setMe(saved.riderId);
         xf.dispatch('group:mode', true);
         xf.dispatch('workout', ride.workout);
+        // straight onto the ride screen (rider, Dec 1, 2026: "it should drop
+        // you right into the group ride after you put in your name")
+        xf.dispatch('ui:page-set', 'home');
         if(db.workoutStatus === 'started' && positionAt(sched, clock.now()).phase !== 'workout') {
             xf.dispatch('workout:stopped');       // a solo workout left over from before
         }
@@ -223,9 +226,6 @@ export function GroupController(deps = {}) {
         case 'tick':
             riders.onTick(m);
             xf.dispatch('group:riders', riders);
-            break;
-        case 'react':
-            xf.dispatch('group:react', {from: m.from, emoji: m.emoji});
             break;
         case 'closed':
             xf.dispatch('group:closed', m.reason);
@@ -297,9 +297,10 @@ export function GroupController(deps = {}) {
         const w = Math.round(db.power1s || 0);
         const sample = {
             w,
-            hr: saved.shareHr !== false && db.heartRate > 0 ? Math.round(db.heartRate) : null,
+            hr: db.heartRate > 0 ? Math.round(db.heartRate) : null,
             cad: db.cadence > 0 ? Math.round(db.cadence) : null,
             tgt: db.powerTarget > 0 ? Math.round(db.powerTarget) : null,
+            int: db.intensity > 0 ? Math.round(db.intensity) : 100,   // Workout %, shown if not 100
             ftp: db.ftp > 0 ? Math.round(db.ftp) : null,
             st8: db.watchStatus === 'paused' ? 'p' : w < 20 ? 'c' : 'r',
         };
@@ -361,6 +362,7 @@ export function GroupController(deps = {}) {
         xf.sub('db:cadence',       (v) => { db.cadence = v; });
         xf.sub('db:powerTarget',   (v) => { db.powerTarget = v; });
         xf.sub('db:ftp',           (v) => { db.ftp = v; });
+        xf.sub('db:intensity',     (v) => { db.intensity = v; });
         xf.sub('db:watchStatus',   (v) => { db.watchStatus = v; });
         xf.sub('db:workoutStatus', (v) => { db.workoutStatus = v; });
         xf.sub('ui:group:join',    (v) => join(v));
@@ -370,9 +372,7 @@ export function GroupController(deps = {}) {
             if(db.watchStatus !== 'stopped') xf.dispatch('ui:watchEnd'); else leave();
         });
         xf.sub('watch:stopped',    () => leave());
-        xf.sub('ui:group:kick',    (id) => conn?.send({type: 'kick', id}));
         xf.sub('ui:group:close',   () => conn?.send({type: 'close'}));
-        xf.sub('ui:group:react',   (emoji) => conn?.send({type: 'react', emoji}));
         xf.sub('ui:group:mic',     (on) => media?.setMic(on));
         xf.sub('ui:group:cam',     (on) => media?.setCam(on));
     }

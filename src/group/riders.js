@@ -86,11 +86,6 @@ export function status(riders, r) {
     return s === 'p' ? 'paused' : s === 'c' ? 'coasting' : 'riding';
 }
 
-// % of target, for the group chart and the tiles; null without a target
-export function pctOfTarget(w, tgt) {
-    return tgt > 0 ? Math.round((w / tgt) * 100) : null;
-}
-
 // the workout portion's numbers, for the record: avg, NP (30 s rolling), kJ
 export function Summary() {
     let n = 0, sumW = 0, hrN = 0, sumHr = 0, npN = 0, sum4 = 0;

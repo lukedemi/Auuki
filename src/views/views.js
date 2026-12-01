@@ -37,6 +37,8 @@ import './keyboard.js';
 import './power-match-debug.js';
 import './intervals-direct-settings.js';
 import './group-views.js';
+import './my-group-rides.js';
+import './lap-heading.js';
 import './workout-detail.js';
 
 function start() {

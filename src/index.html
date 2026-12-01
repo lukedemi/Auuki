@@ -277,7 +277,7 @@
                             <!-- Lap: every number about this interval in one place (rider, Nov 13,
                                  2026); the desktop layout shows it, the others keep their tiles -->
                             <section class="lap-section" id="lap-section" aria-label="Lap">
-                                <h2 class="lap-section--heading">Lap</h2>
+                                <h2 class="lap-section--heading"><lap-heading>Lap</lap-heading></h2>
                                 <div class="lap-tile lap-tile--interval">
                                     <h3 class="lap-tile--heading">Interval Left <interval-extend seconds="300"></interval-extend></h3>
                                     <interval-time class="lap-tile--value">--:--</interval-time>
@@ -605,6 +605,8 @@
                          rider's Strava and the group ride box live inside it. -->
                     <home-today>
                         <move-in></move-in>
+                        <!-- the group rides you're hosting, until they're over (views/my-group-rides.js) -->
+                        <my-group-rides></my-group-rides>
                         <div class="ht--top">
                             <section class="ht--hero"></section>
                             <aside class="ht--side"><div class="ht--week"></div><strava-home></strava-home></aside>
@@ -963,6 +965,20 @@
 
                 <!-- settings--sub-tab -->
                 <div id="view--settings-settings" class="sub-tab active">
+                    <!-- Strava, first in Settings (strava-settings.js; rider, Dec 1, 2026): connecting is
+                         what saves your settings. Hidden on the household copy, which has no Strava. -->
+                    <div class="list--sub-section strava-top">
+                        <div class="list--row--outer">
+                            <div class="list--row--inner list--heading--cont">
+                                <h2 class="list--sub-heading">Strava</h2>
+                            </div>
+                        </div>
+                        <div class="list--row--outer">
+                            <div class="list--row--inner">
+                                <strava-settings></strava-settings>
+                            </div>
+                        </div>
+                    </div> <!-- END Strava -->
                     <div class="settings-tiles--cont">
                         <div id="ftp-settings" class="settings-tile">
                             <label for="ftp-value" class="settings-tile--label">FTP</label>
@@ -1668,19 +1684,6 @@
                         </div>
                     </div> <!-- END From an old address -->
 
-                    <!-- Strava, direct (strava-settings.js) -->
-                    <div class="list--sub-section">
-                        <div class="list--row--outer">
-                            <div class="list--row--inner list--heading--cont">
-                                <h2 class="list--sub-heading">Strava</h2>
-                            </div>
-                        </div>
-                        <div class="list--row--outer">
-                            <div class="list--row--inner">
-                                <strava-settings></strava-settings>
-                            </div>
-                        </div>
-                    </div> <!-- END Strava -->
 
                     <!-- about -->
                     <div id="about">

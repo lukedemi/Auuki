@@ -32,8 +32,13 @@ CREATE TABLE IF NOT EXISTS group_rides (
     host_hash   TEXT NOT NULL,        -- sha-256 of the host key
     created     INTEGER,
     closed      INTEGER,
-    meeting_id  TEXT                  -- the RealtimeKit meeting, made on first use
+    meeting_id  TEXT,                 -- the RealtimeKit meeting, made on first use
+    host_id     TEXT,                 -- strava:<id> or the household email (GET /api/host/rides)
+    keys        TEXT,                 -- {joinKey, hostKey}, sealed with TOKEN_SECRET (token.js seal)
+    join_hash2  TEXT,                 -- a second pair, for rides made before keys were kept
+    host_hash2  TEXT
 );
+CREATE INDEX IF NOT EXISTS group_rides_host ON group_rides(host_id, start_at);
 CREATE INDEX IF NOT EXISTS group_rides_start ON group_rides(start_at);
 CREATE TABLE IF NOT EXISTS group_riders (
     ride_id     TEXT NOT NULL,

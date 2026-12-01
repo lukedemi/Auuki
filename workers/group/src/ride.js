@@ -28,8 +28,6 @@ export const CLOSE = {
     replaced: 4009,    // you connected again from somewhere else
 };
 
-const REACTIONS = new Set(['👍', '🔥', '💪', '😅', '👏']);
-
 const num = (v, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : null);
 
 // what a rider's sample may say, cleaned
@@ -41,6 +39,7 @@ export function cleanSample(m) {
         tgt: num(m.tgt, 0, 3000),
         ftp: num(m.ftp, 0, 1000),
         st8: ['r', 'p', 'c'].includes(m.st8) ? m.st8 : 'r',
+        int: num(m.int, 50, 150) ?? 100,     // Workout %
     };
 }
 
@@ -176,19 +175,6 @@ export class GroupRide {
                 avg_hr: num(msg.avg_hr, 0, 260), kj: num(msg.kj, 0, 100000),
             });
             break;
-        case 'react':
-            if(REACTIONS.has(msg.emoji)) this.broadcast({type: 'react', from: me.id, emoji: msg.emoji});
-            break;
-        case 'kick':
-            if(me.host && msg.id && msg.id !== me.id && this.roster[msg.id]) {
-                this.roster[msg.id].kicked = true;
-                this.roster[msg.id].left = now;
-                await this.saveRoster();
-                for(const s of this.ctx.getWebSockets(msg.id)) { try { s.close(CLOSE.removed, 'removed'); } catch(_) {} }
-                this.latest.delete(msg.id);
-                this.broadcastRoster();
-            }
-            break;
         case 'close':
             if(me.host) await this.finish('closed by the host');
             break;
@@ -238,7 +224,7 @@ export class GroupRide {
         this.lastTick = now;
         const riders = {};
         for(const [id, s] of this.latest) {
-            riders[id] = {w: s.w, hr: s.hr, cad: s.cad, tgt: s.tgt, ftp: s.ftp, st8: s.st8, age: Math.round((now - s.at) / 100) / 10};
+            riders[id] = {w: s.w, hr: s.hr, cad: s.cad, tgt: s.tgt, ftp: s.ftp, st8: s.st8, int: s.int, age: Math.round((now - s.at) / 100) / 10};
         }
         this.broadcast({type: 'tick', server: now, phase: positionAt(this.schedule(), now).phase, riders});
     }

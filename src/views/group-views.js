@@ -9,24 +9,20 @@
 //   <group-create>  on the Workouts page: host a group ride of the workout
 //                   that's loaded, at a time, and copy its link.
 //
-// Per rider: power (3 s feel from the 1 s numbers) big, with a sparkline of
-// the last 2 minutes over their target and heart rate on its own scale; % of
-// target coloured by zone; heart rate and cadence as numbers.
+// Per rider: watts and heart rate, big; their name; their Workout % if
+// they've changed it.
 //
 
 import { xf } from '../functions.js';
-import { models } from '../models/models.js';
-import { status, pctOfTarget } from '../group/riders.js';
+import { status } from '../group/riders.js';
+import { tileLayout } from '../group/layout.js';
+import { rememberHosted } from './my-group-rides.js';
 import { rideLink } from '../group/group.js';
 import { FLAVOR } from '../flavor.js';
 import { isHousehold } from '../household.js';
 import strava from '../models/strava-direct.js';
 import connectButton from 'url:../images/connections/strava/btn_strava_connect_with_orange.svg';
 
-const ZONE_VAR = {
-    one: '--zone-gray', two: '--zone-blue', three: '--zone-teal', four: '--zone-green',
-    five: '--zone-yellow', six: '--zone-orange', seven: '--zone-red',
-};
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
@@ -36,17 +32,6 @@ export function clockText(s) {
     return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 }
 
-export function phaseText(pos, ride) {
-    if(!pos) return '';
-    const n = ride?.workout?.intervals?.length ?? 0;
-    switch(pos.phase) {
-    case 'closed':   return `Lobby opens in ${clockText(pos.opensIn)}`;
-    case 'warmup':   return `Warm-up · starts in ${clockText(pos.startsIn)}`;
-    case 'workout':  return `Interval ${pos.intervalIndex + 1} of ${n} · ${clockText(pos.intervalLeft)} · ${clockText(pos.workoutLeft)} left`;
-    case 'cooldown': return `Cool-down · ride as long as you like`;
-    }
-    return '';
-}
 
 function injectStyle(id, css) {
     if(document.getElementById(id)) return;
@@ -120,7 +105,6 @@ class GroupJoin extends HTMLElement {
             <div class="gj--count"></div>
             <label for="gj-name">Your name</label>
             <input type="text" id="gj-name" maxlength="32" autocomplete="nickname" value="${esc(r?.name ?? '')}">
-            <div class="gj--check"><input type="checkbox" id="gj-hr" checked><label for="gj-hr">Share my heart rate</label></div>
             <button type="button" class="gj--go">Join</button>
             <div class="gj--error">${esc(this.error ?? '')}</div>
             <div class="gj--note">You join muted with your camera on. Connect your trainer and heart-rate strap any time.</div>
@@ -130,7 +114,7 @@ class GroupJoin extends HTMLElement {
             const name = $name.value.trim();
             if(!name) { $name.focus(); return; }
             this.querySelector('.gj--go').disabled = true;
-            xf.dispatch('ui:group:join', {name, shareHr: this.querySelector('#gj-hr').checked});
+            xf.dispatch('ui:group:join', {name});
         };
         this.querySelector('.gj--go').addEventListener('click', go);
         $name.addEventListener('keydown', (e) => { if(e.key === 'Enter') go(); });
@@ -159,74 +143,62 @@ customElements.define('group-join', GroupJoin);
 
 const panelStyle = `
 group-panel { position: absolute; inset: 0; z-index: 3; display: none; flex-direction: column; gap: 6px;
-    padding: 6px 8px 8px; box-sizing: border-box; background: var(--background-color, #28272D);
+    padding: 8px; box-sizing: border-box; background: var(--background-color, #28272D);
     font: 14px/1.3 system-ui, sans-serif; color: var(--foreground-color, #eee); }
 body.group-mode group-panel { display: flex; }
 body.group-mode #graph-power live-chart, body.group-mode #graph-power room-status { visibility: hidden; }
-group-panel .gp--bar { display: flex; align-items: center; gap: 10px; min-height: 30px; }
-group-panel .gp--phase { font-weight: 700; font-size: 1.1em; font-variant-numeric: tabular-nums; flex: 1; min-width: 0;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-group-panel .gp--conn { width: 9px; height: 9px; border-radius: 50%; background: var(--zone-green, #57C057); flex: none; }
-group-panel .gp--conn.reconnecting, group-panel .gp--conn.connecting { background: var(--zone-yellow, #F8C73A); }
-group-panel .gp--conn.ended { background: var(--zone-red, #FE340B); }
-group-panel .gp--connlabel { opacity: .7; font-size: .9em; white-space: nowrap; }
+/* the group's clock starts the workout: no pedal-to-start countdown */
+body.group-mode auto-start-counter { display: none !important; }
+group-panel .gp--grid { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px; align-content: center; justify-content: center; }
+group-panel .gp--grid > .gp--tile { flex: none; width: var(--gp-w, 320px); height: var(--gp-h, 180px); }
+group-panel .gp--tile { --rc: #6b7280; position: relative; border-radius: 10px; overflow: hidden; min-height: 0;
+    background: radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--rc) 22%, #121214), #0d0d0f 72%); }
+group-panel .gp--tile.me { outline: 2px solid color-mix(in srgb, var(--rc) 80%, transparent); outline-offset: -2px; }
+group-panel .gp--tile.speaking { outline: 3px solid var(--zone-green, #57C057); outline-offset: -3px; }
+group-panel .gp--tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+group-panel .gp--avatar { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+group-panel .gp--avatar span { display: flex; align-items: center; justify-content: center; height: min(40%, 6.5em); aspect-ratio: 1;
+    border-radius: 50%; font-size: clamp(1.4em, 3vw, 3em); font-weight: 700; color: var(--rc);
+    background: color-mix(in srgb, var(--rc) 16%, transparent); border: 2px solid color-mix(in srgb, var(--rc) 70%, transparent); }
+group-panel .gp--tile.has-video .gp--avatar { display: none; }
+group-panel .gp--over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
+    background: linear-gradient(rgba(0,0,0,.5), transparent 32%, transparent 62%, rgba(0,0,0,.6)); }
+group-panel .gp--top, group-panel .gp--bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; }
+group-panel .gp--num { font-size: clamp(1.7em, 2.6vw, 2.6em); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+group-panel .gp--num small { font-size: .42em; font-weight: 600; opacity: .8; margin-left: 3px; }
+group-panel .gp--hr { color: #ff5a5f; }
+group-panel .gp--name { font-size: clamp(1.15em, 1.5vw, 1.5em); font-weight: 700; flex: 1; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+group-panel .gp--name em { font-style: normal; font-weight: 500; opacity: .7; font-size: .8em; }
+group-panel .gp--badge { font-size: .85em; padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.18); white-space: nowrap; }
+group-panel .gp--badge:empty, group-panel .gp--int:empty { display: none; }
+group-panel .gp--int { font-weight: 700; font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 6px;
+    background: rgba(255,255,255,.16); white-space: nowrap; }
+group-panel .gp--tile.stale .gp--top, group-panel .gp--tile.reconnecting .gp--top, group-panel .gp--tile.gone .gp--top { opacity: .35; }
+group-panel .gp--bar { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 30px; }
+group-panel .gp--conn { margin-right: auto; display: flex; align-items: center; gap: 7px; opacity: .75; font-size: .95em; }
+group-panel .gp--conn i { width: 9px; height: 9px; border-radius: 50%; background: var(--zone-green, #57C057); }
+group-panel .gp--conn.reconnecting i, group-panel .gp--conn.connecting i { background: var(--zone-yellow, #F8C73A); }
+group-panel .gp--conn.ended i { background: var(--zone-red, #FE340B); }
 group-panel button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border-color, #555);
-    border-radius: 6px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+    border-radius: 7px; padding: 4px 11px; cursor: pointer; white-space: nowrap; }
 group-panel button.off { opacity: .5; text-decoration: line-through; }
 group-panel button.live { background: var(--zone-red, #FE340B); border-color: transparent; color: #fff; }
 group-panel button[hidden] { display: none; }
-group-panel .gp--chart { height: 64px; flex: none; position: relative; }
-group-panel .gp--chart canvas { width: 100%; height: 100%; display: block; }
-group-panel .gp--grid { flex: 1; min-height: 0; display: grid; gap: 6px; grid-auto-rows: minmax(0, 1fr);
-    grid-template-columns: repeat(var(--gp-cols, 2), minmax(0, 1fr)); }
-group-panel .gp--tile { position: relative; border-radius: 8px; overflow: hidden; background: #111; min-height: 0; }
-group-panel .gp--tile.me { outline: 2px solid var(--zone-blue, #328AFF); outline-offset: -2px; }
-group-panel .gp--tile.speaking { outline: 3px solid var(--zone-green, #57C057); outline-offset: -3px; }
-group-panel .gp--tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-group-panel .gp--tile .gp--avatar { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-size: 2.4em; font-weight: 700; opacity: .25; }
-group-panel .gp--tile.has-video .gp--avatar { display: none; }
-group-panel .gp--over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
-    background: linear-gradient(rgba(0,0,0,.45), transparent 35%, transparent 55%, rgba(0,0,0,.65)); }
-group-panel .gp--top { display: flex; justify-content: space-between; align-items: flex-start; padding: 4px 7px; gap: 6px; }
-group-panel .gp--w { font-size: 2.1em; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
-group-panel .gp--w small { font-size: .45em; font-weight: 600; opacity: .8; margin-left: 2px; }
-group-panel .gp--pct { font-weight: 700; font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: 5px; color: #111; }
-group-panel .gp--side { text-align: right; font-variant-numeric: tabular-nums; }
-group-panel .gp--side div { white-space: nowrap; }
-group-panel .gp--spark { height: 34%; min-height: 26px; }
-group-panel .gp--spark canvas { width: 100%; height: 100%; display: block; }
-group-panel .gp--bottom { display: flex; align-items: center; gap: 6px; padding: 0 7px 4px; }
-group-panel .gp--name { font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-group-panel .gp--badge { font-size: .8em; padding: 0 6px; border-radius: 5px; background: rgba(255,255,255,.18); }
-group-panel .gp--badge:empty { display: none; }
-group-panel .gp--mic { font-size: .9em; }
-group-panel .gp--kick { padding: 0 6px; font-size: .8em; }
-group-panel .gp--tile.stale .gp--top, group-panel .gp--tile.reconnecting .gp--top, group-panel .gp--tile.gone .gp--top { opacity: .35; }
-group-panel .gp--react { position: absolute; right: 8px; bottom: 34%; font-size: 2em; animation: gp-up 2s ease-out forwards; pointer-events: none; }
-@keyframes gp-up { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-60px); opacity: 0; } }
-@media (max-width: 700px) { group-panel .gp--chart { display: none; } group-panel .gp--w { font-size: 1.5em; } }
 `;
 
-const SPARK_S = 120;
-const CHART_S = 600;
+const PALETTE = ['#328AFF', '#F8C73A', '#57C057', '#FF663A', '#44A5AB', '#c084fc', '#f472b6', '#a3e635', '#38bdf8', '#fb7185'];
 
-function cssVar(el, name, fallback) {
-    return getComputedStyle(el).getPropertyValue(name).trim() || fallback;
-}
-function zoneColor(el, w, ftp) {
-    if(!(ftp > 0) || !(w >= 0)) return cssVar(el, '--zone-gray', '#636468');
-    const zone = models.ftp.powerToZone(w, ftp)?.name ?? 'one';
-    return cssVar(el, ZONE_VAR[zone] ?? '--zone-gray', '#636468');
-}
-function sizeCanvas(c) {
-    const r = c.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
-    if(c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    return {w, h, dpr};
+// a rider's Workout %, shown only when they've changed it from 100
+export function intensityText(int) {
+    return Number.isFinite(int) && int > 0 && Math.round(int) !== 100 ? `${Math.round(int)}%` : '';
 }
 
+// Each rider: video (or their initial, in their colour), watts top left and
+// heart rate top right at the same size, their name bottom left, and their
+// Workout % bottom right only if they've moved it off 100. The buttons sit
+// in one row under the tiles; the interval is in the lap section
+// (lap-heading.js). Rider, Dec 1, 2026: "too much going on".
 class GroupPanel extends HTMLElement {
     connectedCallback() {
         injectStyle('group-panel-style', panelStyle);
@@ -237,29 +209,23 @@ class GroupPanel extends HTMLElement {
         this.mediaState = {available: false};
         this.speaker = null;
         this.innerHTML = `
+            <div class="gp--grid"></div>
             <div class="gp--bar">
-                <span class="gp--conn"></span><span class="gp--connlabel"></span>
-                <span class="gp--phase"></span>
+                <span class="gp--conn"><i></i><span class="gp--connlabel">Group ride</span></span>
                 <button type="button" class="gp--micbtn" title="Microphone (M)" hidden>🎤 Muted</button>
                 <button type="button" class="gp--cambtn" title="Camera" hidden>📷</button>
-                <button type="button" class="gp--react-btn" title="Cheer">🔥</button>
                 <button type="button" class="gp--close-btn" hidden title="End the ride for everyone">End ride</button>
                 <button type="button" class="gp--leave">Leave</button>
-            </div>
-            <div class="gp--chart"><canvas></canvas></div>
-            <div class="gp--grid"></div>`;
-        this.$phase = this.querySelector('.gp--phase');
+            </div>`;
         this.$conn = this.querySelector('.gp--conn');
         this.$connLabel = this.querySelector('.gp--connlabel');
         this.$grid = this.querySelector('.gp--grid');
-        this.$chart = this.querySelector('.gp--chart canvas');
         this.$mic = this.querySelector('.gp--micbtn');
         this.$cam = this.querySelector('.gp--cambtn');
         this.$close = this.querySelector('.gp--close-btn');
 
         this.$mic.addEventListener('click', () => this.toggleMic(), signal);
         this.$cam.addEventListener('click', () => xf.dispatch('ui:group:cam', !this.mediaState.cam), signal);
-        this.querySelector('.gp--react-btn').addEventListener('click', () => xf.dispatch('ui:group:react', '🔥'), signal);
         this.querySelector('.gp--leave').addEventListener('click', () => {
             if(confirm('Leave the group ride? This ends and saves your ride.')) xf.dispatch('ui:group:leave');
         }, signal);
@@ -273,14 +239,12 @@ class GroupPanel extends HTMLElement {
         }, signal);
 
         xf.sub('db:groupMode', (on) => document.body.classList.toggle('group-mode', !!on), signal);
-        xf.sub('group:ride', (r) => { this.ride = r; }, signal);
+        xf.sub('group:ride', (r) => { this.ride = r; this.onConn(this.connState); }, signal);
         xf.sub('group:stage', (s) => { if(s.stage === 'riding') { this.isHost = !!s.host; this.$close.hidden = !this.isHost; } }, signal);
-        xf.sub('group:position', (p) => { this.pos = p; this.$phase.textContent = phaseText(p, this.ride); }, signal);
         xf.sub('group:conn', (s) => this.onConn(s), signal);
         xf.sub('group:riders', (r) => { this.riders = r; this.schedule(); }, signal);
         xf.sub('group:media', (m) => this.onMedia(m), signal);
         xf.sub('group:speaker', (id) => { this.speaker = id; this.schedule(); }, signal);
-        xf.sub('group:react', ({from, emoji}) => this.onReact(from, emoji), signal);
         this.ro = new ResizeObserver(() => this.schedule());
         this.ro.observe(this);
     }
@@ -292,8 +256,9 @@ class GroupPanel extends HTMLElement {
         if(this.mediaState.available) xf.dispatch('ui:group:mic', !this.mediaState.mic);
     }
     onConn(s) {
-        this.$conn.className = `gp--conn ${s}`;
-        this.$connLabel.textContent = s === 'reconnecting' ? 'reconnecting…' : s === 'connecting' ? 'connecting…' : '';
+        this.connState = s;
+        this.$conn.className = `gp--conn ${s ?? ''}`;
+        this.$connLabel.textContent = s === 'reconnecting' ? 'Reconnecting…' : s === 'connecting' ? 'Connecting…' : (this.ride?.title ?? 'Group ride');
     }
     onMedia(m) {
         this.mediaState = m ?? {available: false};
@@ -308,15 +273,6 @@ class GroupPanel extends HTMLElement {
         }
         this.schedule();
     }
-    onReact(from, emoji) {
-        const tile = this.tiles.get(from);
-        if(!tile) return;
-        const el = document.createElement('div');
-        el.className = 'gp--react';
-        el.textContent = emoji;
-        tile.el.appendChild(el);
-        setTimeout(() => el.remove(), 2100);
-    }
     schedule() {
         if(this.frame) return;
         this.frame = requestAnimationFrame(() => { this.frame = null; this.render(); });
@@ -329,19 +285,14 @@ class GroupPanel extends HTMLElement {
         el.className = 'gp--tile';
         el.innerHTML = `<video autoplay playsinline muted></video><div class="gp--avatar"></div>
             <div class="gp--over">
-                <div class="gp--top"><div><div class="gp--w"></div></div><div class="gp--side"><div class="gp--pct"></div><div class="gp--hr"></div><div class="gp--cad"></div></div></div>
-                <div><div class="gp--spark"><canvas></canvas></div>
-                <div class="gp--bottom"><span class="gp--mic"></span><span class="gp--name"></span><span class="gp--badge"></span><button type="button" class="gp--kick" hidden title="Remove from the ride">✕</button></div></div>
+                <div class="gp--top"><div class="gp--num gp--w"></div><div class="gp--num gp--hr"></div></div>
+                <div class="gp--bottom"><span class="gp--name"></span><span class="gp--badge"></span><span class="gp--int" title="Their Workout %"></span></div>
             </div>`;
         t = {
-            el, video: el.querySelector('video'), avatar: el.querySelector('.gp--avatar'), w: el.querySelector('.gp--w'),
-            pct: el.querySelector('.gp--pct'), hr: el.querySelector('.gp--hr'), cad: el.querySelector('.gp--cad'),
-            spark: el.querySelector('.gp--spark canvas'), name: el.querySelector('.gp--name'), badge: el.querySelector('.gp--badge'),
-            mic: el.querySelector('.gp--mic'), kick: el.querySelector('.gp--kick'),
+            el, video: el.querySelector('video'), avatar: el.querySelector('.gp--avatar'),
+            w: el.querySelector('.gp--w'), hr: el.querySelector('.gp--hr'),
+            name: el.querySelector('.gp--name'), badge: el.querySelector('.gp--badge'), int: el.querySelector('.gp--int'),
         };
-        t.kick.addEventListener('click', () => {
-            if(confirm(`Remove ${r.name || 'this rider'} from the ride?`)) xf.dispatch('ui:group:kick', r.id);
-        });
         this.tiles.set(r.id, t);
         return t;
     }
@@ -349,25 +300,21 @@ class GroupPanel extends HTMLElement {
     render() {
         if(!this.riders || !document.body.classList.contains('group-mode')) return;
         const list = this.riders.list().filter((r) => r.connected || r.me || this.riders.age(r) < 60);
-        // the columns that keep tiles closest to 16:9
-        const box = this.$grid.getBoundingClientRect();
-        let best = 1, bestScore = Infinity;
-        for(let c = 1; c <= Math.max(1, list.length); c++) {
-            const rows = Math.ceil(list.length / c);
-            const w = box.width / c, h = box.height / rows;
-            const score = Math.abs(Math.log((w / h) / (16 / 9)));
-            if(score < bestScore) { best = c; bestScore = score; }
-        }
-        this.$grid.style.setProperty('--gp-cols', best);
+        // tiles the shape of a camera's picture (rider, Dec 1, 2026), as
+        // big as the space allows: the column count that gives the largest
+        const {cols, w, h} = tileLayout(this.$grid.getBoundingClientRect(), list.length);
+        this.$grid.style.setProperty('--gp-cols', cols);
+        this.$grid.style.setProperty('--gp-w', `${w}px`);
+        this.$grid.style.setProperty('--gp-h', `${h}px`);
 
         const ids = new Set(list.map((r) => r.id));
         for(const [id, t] of this.tiles) if(!ids.has(id)) { t.el.remove(); this.tiles.delete(id); }
         list.forEach((r, i) => {
             const t = this.tile(r);
             if(this.$grid.children[i] !== t.el) this.$grid.insertBefore(t.el, this.$grid.children[i] ?? null);
+            t.el.style.setProperty('--rc', PALETTE[i % PALETTE.length]);
             this.renderTile(r, t);
         });
-        this.renderChart(list);
     }
 
     renderTile(r, t) {
@@ -376,108 +323,18 @@ class GroupPanel extends HTMLElement {
         t.el.className = `gp--tile ${st}${r.me ? ' me' : ''}${this.speaker && this.speaker === r.id ? ' speaking' : ''}`;
         const hasVideo = this.media ? this.media.attach(r.id, t.video) && this.media.hasVideo(r.id) : false;
         t.el.classList.toggle('has-video', !!hasVideo);
-        t.avatar.textContent = (r.name || '?').trim().slice(0, 1).toUpperCase();
-        t.name.textContent = `${r.name || 'Rider'}${r.me ? ' (you)' : ''}${r.host ? ' · host' : ''}`;
-        t.mic.textContent = this.media ? (this.media.isOn(r.id) ? '🎤' : '') : '';
+        const initial = (r.name || '?').trim().slice(0, 1).toUpperCase();
+        if(t.avatar.textContent !== initial) t.avatar.innerHTML = `<span>${esc(initial)}</span>`;
+        const mic = this.media?.isOn(r.id) ? '🎤 ' : '';
+        t.name.innerHTML = `${mic}${esc(r.name || 'Rider')}${r.me ? ' <em>(you)</em>' : ''}`;
         t.badge.textContent = {paused: 'paused', coasting: 'coasting', stale: '…', reconnecting: 'reconnecting', gone: 'left'}[st] ?? '';
-        t.kick.hidden = !(this.isHost && !r.me);
+        t.int.textContent = intensityText(s.int);
 
         // 3 s average, as the main power number feels on a trainer
         const last3 = r.history.slice(-3).map((x) => x[1]).filter((x) => x !== null);
         const w3 = last3.length ? Math.round(last3.reduce((a, b) => a + b, 0) / last3.length) : (s.w ?? null);
         t.w.innerHTML = w3 === null ? '--' : `${w3}<small>W</small>`;
-        const pct = pctOfTarget(w3, s.tgt);
-        t.pct.textContent = pct === null ? '' : `${pct}%`;
-        t.pct.style.background = pct === null ? 'transparent' : zoneColor(this, w3, s.ftp ?? s.tgt);
         t.hr.textContent = s.hr ? `♥ ${s.hr}` : '';
-        t.cad.textContent = s.cad ? `${s.cad} rpm` : '';
-        this.renderSpark(t.spark, r.history, s.ftp);
-    }
-
-    // power over target (zone-coloured target band), heart rate on its own scale
-    renderSpark(c, rows, ftp) {
-        const {w, h, dpr} = sizeCanvas(c);
-        const g = c.getContext('2d');
-        g.clearRect(0, 0, w, h);
-        if(!rows.length) return;
-        const end = rows[rows.length - 1][0];
-        const from = end - SPARK_S;
-        const pts = rows.filter((x) => x[0] > from);
-        const maxW = Math.max(100, ...pts.map((x) => Math.max(x[1] ?? 0, x[4] ?? 0))) * 1.1;
-        const X = (t) => ((t - from) / SPARK_S) * w;
-        const Y = (v) => h - (v / maxW) * h;
-        // target
-        for(let i = 0; i < pts.length; i++) {
-            const tg = pts[i][4];
-            if(!(tg > 0)) continue;
-            g.fillStyle = zoneColor(this, tg, ftp ?? tg);
-            g.globalAlpha = 0.35;
-            g.fillRect(X(pts[i][0] - 1), Y(tg), Math.max(1, w / SPARK_S + 0.5), h - Y(tg));
-        }
-        g.globalAlpha = 1;
-        // power
-        g.strokeStyle = '#fff';
-        g.lineWidth = 1.5 * dpr;
-        g.beginPath();
-        pts.forEach((x, i) => { const px = X(x[0]), py = Y(x[1] ?? 0); i ? g.lineTo(px, py) : g.moveTo(px, py); });
-        g.stroke();
-        // heart rate
-        const hrs = pts.filter((x) => x[2] > 0);
-        if(hrs.length > 1) {
-            const lo = Math.min(...hrs.map((x) => x[2])) - 5, hi = Math.max(...hrs.map((x) => x[2])) + 5;
-            g.strokeStyle = cssVar(this, '--zone-red', '#FE340B');
-            g.globalAlpha = 0.85;
-            g.lineWidth = 1 * dpr;
-            g.beginPath();
-            hrs.forEach((x, i) => { const px = X(x[0]), py = h - ((x[2] - lo) / (hi - lo)) * h; i ? g.lineTo(px, py) : g.moveTo(px, py); });
-            g.stroke();
-            g.globalAlpha = 1;
-        }
-    }
-
-    // everyone's % of target, one line each, the last 10 minutes; 100% marked
-    renderChart(list) {
-        const c = this.$chart;
-        if(!c.isConnected || c.getBoundingClientRect().height < 10) return;
-        const {w, h, dpr} = sizeCanvas(c);
-        const g = c.getContext('2d');
-        g.clearRect(0, 0, w, h);
-        const end = Math.max(0, ...list.map((r) => r.history[r.history.length - 1]?.[0] ?? 0));
-        if(!end) return;
-        // the last 10 minutes, or since the first number if that's less
-        const first = Math.min(...list.map((r) => r.history[0]?.[0] ?? end));
-        const span = Math.max(60, Math.min(CHART_S, end - first));
-        const from = end - span;
-        const lo = 50, hi = 150;
-        const X = (t) => ((t - from) / span) * w;
-        const Y = (p) => h - ((Math.min(hi, Math.max(lo, p)) - lo) / (hi - lo)) * h;
-        g.strokeStyle = 'rgba(255,255,255,.25)';
-        g.setLineDash([4 * dpr, 4 * dpr]);
-        g.beginPath(); g.moveTo(0, Y(100)); g.lineTo(w, Y(100)); g.stroke();
-        g.setLineDash([]);
-        g.fillStyle = 'rgba(255,255,255,.45)';
-        g.font = `${10 * dpr}px system-ui, sans-serif`;
-        g.fillText('100% of target', 4 * dpr, Y(100) - 3 * dpr);
-        const palette = ['#328AFF', '#F8C73A', '#57C057', '#FF663A', '#44A5AB', '#c084fc', '#f472b6', '#a3e635', '#38bdf8', '#fb7185'];
-        list.forEach((r, i) => {
-            const pts = r.history.filter((x) => x[0] > from && x[4] > 0);
-            if(pts.length < 2) return;
-            g.strokeStyle = palette[i % palette.length];
-            g.lineWidth = (r.me ? 2 : 1.25) * dpr;
-            g.beginPath();
-            let started = false;
-            // 10 s smoothing so the lines can be told apart
-            pts.forEach((x, j) => {
-                const win = pts.slice(Math.max(0, j - 9), j + 1);
-                const p = win.reduce((a, y) => a + (y[1] ?? 0) / y[4], 0) / win.length * 100;
-                const px = X(x[0]), py = Y(p);
-                started ? g.lineTo(px, py) : g.moveTo(px, py);
-                started = true;
-            });
-            g.stroke();
-            const t = this.tiles.get(r.id);
-            if(t) t.name.style.borderBottom = `2px solid ${palette[i % palette.length]}`;
-        });
     }
 }
 customElements.define('group-panel', GroupPanel);
@@ -578,13 +435,17 @@ class GroupCreate extends HTMLElement {
             if(res.status === 401 && body.signIn === 'strava') return this.signIn($msg);
             if(!res.ok) throw new Error(body.error ?? `failed (${res.status})`);
             xf.dispatch('group:created', {title, startAt, workout: this.workout?.meta?.name ?? null, id: body.id});
+            // listed at the top of the home screen until it's over (my-group-rides.js)
+            rememberHosted({id: body.id, joinKey: body.joinKey, hostKey: body.hostKey, title: body.title ?? title,
+                startAt: body.startAt ?? startAt, durationS: body.durationS, guestOrigin: body.guestOrigin || null});
+            xf.dispatch('group:hosted');
             const guest = rideLink(body.guestOrigin || location.origin, body.id, body.joinKey);
             const mine = rideLink(location.origin, body.id, body.joinKey, body.hostKey);
             $msg.innerHTML = `<div>Send this link to everyone riding (they can join from 15 minutes before the start):</div>
                 <div class="gc--row"><input type="text" class="gc--link" readonly value="${esc(guest)}">
                 <button type="button" class="gc--copy gc--secondary">Copy link</button>
                 <button type="button" class="gc--open">Go to the ride</button></div>
-                <div style="opacity:.7;font-size:.85em;margin-top:4px">“Go to the ride” opens it as the host: you can remove riders and end the ride for everyone.</div>`;
+                <div style="opacity:.7;font-size:.85em;margin-top:4px">It's also kept at the top of your home screen until it's over, with the link. “Go to the ride” opens it as the host, who can end it for everyone.</div>`;
             const $link = $msg.querySelector('.gc--link');
             $msg.querySelector('.gc--copy').addEventListener('click', async () => {
                 try { await navigator.clipboard.writeText(guest); } catch(_) { $link.select(); document.execCommand('copy'); }

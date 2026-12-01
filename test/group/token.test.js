@@ -32,3 +32,21 @@ describe('tokens', () => {
         expect(same('abc', 'ab')).toBe(false);
     });
 });
+
+import { seal, unseal, hostIdOf } from '../../workers/group/src/token.js';
+
+describe('sealed ride keys', () => {
+    test('round trip, and only with the secret', async () => {
+        const s = await seal({joinKey: 'j', hostKey: 'h'}, SECRET);
+        expect(await unseal(s, SECRET)).toEqual({joinKey: 'j', hostKey: 'h'});
+        expect(await unseal(s, 'another-secret-of-length')).toBe(null);
+        expect(await unseal('garbage', SECRET)).toBe(null);
+        expect(await unseal(null, SECRET)).toBe(null);
+        expect(await seal({a: 1}, SECRET)).not.toBe(await seal({a: 1}, SECRET));   // a fresh iv each time
+    });
+    test('the host id', () => {
+        expect(hostIdOf('Luke Demi <strava:5485776>')).toBe('strava:5485776');
+        expect(hostIdOf('luke@example.com')).toBe('luke@example.com');
+        expect(hostIdOf('')).toBe(null);
+    });
+});
