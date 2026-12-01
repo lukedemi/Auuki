@@ -168,6 +168,9 @@ export function GroupController(deps = {}) {
         riders.setMe(saved.riderId);
         xf.dispatch('group:mode', true);
         xf.dispatch('workout', ride.workout);
+        // straight onto the ride screen (rider, Dec 1, 2026: "it should drop
+        // you right into the group ride after you put in your name")
+        xf.dispatch('ui:page-set', 'home');
         if(db.workoutStatus === 'started' && positionAt(sched, clock.now()).phase !== 'workout') {
             xf.dispatch('workout:stopped');       // a solo workout left over from before
         }

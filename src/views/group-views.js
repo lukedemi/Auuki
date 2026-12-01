@@ -147,6 +147,8 @@ group-panel { position: absolute; inset: 0; z-index: 3; display: none; flex-dire
     font: 14px/1.3 system-ui, sans-serif; color: var(--foreground-color, #eee); }
 body.group-mode group-panel { display: flex; }
 body.group-mode #graph-power live-chart, body.group-mode #graph-power room-status { visibility: hidden; }
+/* the group's clock starts the workout: no pedal-to-start countdown */
+body.group-mode auto-start-counter { display: none !important; }
 group-panel .gp--grid { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; gap: 8px; align-content: center; justify-content: center; }
 group-panel .gp--grid > .gp--tile { flex: none; width: var(--gp-w, 320px); height: var(--gp-h, 180px); }
 group-panel .gp--tile { --rc: #6b7280; position: relative; border-radius: 10px; overflow: hidden; min-height: 0;

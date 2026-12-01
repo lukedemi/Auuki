@@ -25,6 +25,7 @@ strava-settings { display: block; width: 100%; font-size: 15px; text-align: left
 strava-settings .sv--row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 6px 0; }
 strava-settings .sv--note { opacity: 0.7; font-size: 14px; line-height: 1.45; margin: 6px 0; max-width: 46em; }
 strava-settings .sv--who { font-weight: 700; }
+strava-settings .sv--lead { font-size: 17px; font-weight: 700; margin: 2px 0 10px; }
 strava-settings .sv--connect img { height: 48px; display: block; }
 strava-settings .sv--compatible { height: 13px; opacity: 0.7; margin-left: auto; }
 strava-settings button {
@@ -46,6 +47,10 @@ class StravaSettings extends HTMLElement {
         this.msg = null;
         this.clientId = null;
         if(!flags.strava) {
+            // the household copy has no Strava (its rides reach Strava through
+            // bikes): no card at the top of Settings
+            const section = this.closest('.strava-top');
+            if(section) section.hidden = true;
             this.innerHTML = `<p class="sv--note">Strava connects on the public infERGno, <a class="a" href="${PUBLIC_URL}/">infergno.com</a>, where its Strava app sends riders back. This household copy doesn't upload to Strava; your own rides reach it through bikes.</p>`;
             return;
         }
@@ -101,6 +106,7 @@ class StravaSettings extends HTMLElement {
             return;
         }
         this.innerHTML = `
+            <p class="sv--lead">Connect Strava to save your settings</p>
             <div class="sv--row">
                 <a class="sv--connect" href="${esc(strava.connectUrl(this.clientId))}"><img src="${connectButton}" alt="Connect with Strava"></a>
                 ${mark}

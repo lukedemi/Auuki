@@ -965,6 +965,20 @@
 
                 <!-- settings--sub-tab -->
                 <div id="view--settings-settings" class="sub-tab active">
+                    <!-- Strava, first in Settings (strava-settings.js; rider, Dec 1, 2026): connecting is
+                         what saves your settings. Hidden on the household copy, which has no Strava. -->
+                    <div class="list--sub-section strava-top">
+                        <div class="list--row--outer">
+                            <div class="list--row--inner list--heading--cont">
+                                <h2 class="list--sub-heading">Strava</h2>
+                            </div>
+                        </div>
+                        <div class="list--row--outer">
+                            <div class="list--row--inner">
+                                <strava-settings></strava-settings>
+                            </div>
+                        </div>
+                    </div> <!-- END Strava -->
                     <div class="settings-tiles--cont">
                         <div id="ftp-settings" class="settings-tile">
                             <label for="ftp-value" class="settings-tile--label">FTP</label>
@@ -1670,19 +1684,6 @@
                         </div>
                     </div> <!-- END From an old address -->
 
-                    <!-- Strava, direct (strava-settings.js) -->
-                    <div class="list--sub-section">
-                        <div class="list--row--outer">
-                            <div class="list--row--inner list--heading--cont">
-                                <h2 class="list--sub-heading">Strava</h2>
-                            </div>
-                        </div>
-                        <div class="list--row--outer">
-                            <div class="list--row--inner">
-                                <strava-settings></strava-settings>
-                            </div>
-                        </div>
-                    </div> <!-- END Strava -->
 
                     <!-- about -->
                     <div id="about">
