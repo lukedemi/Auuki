@@ -183,8 +183,11 @@ group-panel .gp--tile { position: relative; border-radius: 8px; overflow: hidden
 group-panel .gp--tile.me { outline: 2px solid var(--zone-blue, #328AFF); outline-offset: -2px; }
 group-panel .gp--tile.speaking { outline: 3px solid var(--zone-green, #57C057); outline-offset: -3px; }
 group-panel .gp--tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-group-panel .gp--tile .gp--avatar { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-size: 2.4em; font-weight: 700; opacity: .25; }
+group-panel .gp--tile { --rc: #6b7280; background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--rc) 22%, #121214), #0d0d0f 72%); }
+group-panel .gp--tile .gp--avatar { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+group-panel .gp--tile .gp--avatar span { display: flex; align-items: center; justify-content: center; height: min(42%, 6.5em); aspect-ratio: 1;
+    border-radius: 50%; font-size: clamp(1.4em, 3.2vw, 3em); font-weight: 700; color: var(--rc);
+    background: color-mix(in srgb, var(--rc) 16%, transparent); border: 2px solid color-mix(in srgb, var(--rc) 70%, transparent); }
 group-panel .gp--tile.has-video .gp--avatar { display: none; }
 group-panel .gp--over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
     background: linear-gradient(rgba(0,0,0,.45), transparent 35%, transparent 55%, rgba(0,0,0,.65)); }
@@ -209,6 +212,7 @@ group-panel .gp--react { position: absolute; right: 8px; bottom: 34%; font-size:
 `;
 
 const SPARK_S = 120;
+const PALETTE = ['#328AFF', '#F8C73A', '#57C057', '#FF663A', '#44A5AB', '#c084fc', '#f472b6', '#a3e635', '#38bdf8', '#fb7185'];
 const CHART_S = 600;
 
 function cssVar(el, name, fallback) {
@@ -365,6 +369,8 @@ class GroupPanel extends HTMLElement {
         list.forEach((r, i) => {
             const t = this.tile(r);
             if(this.$grid.children[i] !== t.el) this.$grid.insertBefore(t.el, this.$grid.children[i] ?? null);
+            // each rider's colour: their line on the group chart, their avatar
+            t.el.style.setProperty('--rc', PALETTE[i % PALETTE.length]);
             this.renderTile(r, t);
         });
         this.renderChart(list);
@@ -376,7 +382,8 @@ class GroupPanel extends HTMLElement {
         t.el.className = `gp--tile ${st}${r.me ? ' me' : ''}${this.speaker && this.speaker === r.id ? ' speaking' : ''}`;
         const hasVideo = this.media ? this.media.attach(r.id, t.video) && this.media.hasVideo(r.id) : false;
         t.el.classList.toggle('has-video', !!hasVideo);
-        t.avatar.textContent = (r.name || '?').trim().slice(0, 1).toUpperCase();
+        const initial = (r.name || '?').trim().slice(0, 1).toUpperCase();
+        if(t.avatar.textContent !== initial) t.avatar.innerHTML = `<span>${esc(initial)}</span>`;
         t.name.textContent = `${r.name || 'Rider'}${r.me ? ' (you)' : ''}${r.host ? ' · host' : ''}`;
         t.mic.textContent = this.media ? (this.media.isOn(r.id) ? '🎤' : '') : '';
         t.badge.textContent = {paused: 'paused', coasting: 'coasting', stale: '…', reconnecting: 'reconnecting', gone: 'left'}[st] ?? '';
@@ -458,7 +465,7 @@ class GroupPanel extends HTMLElement {
         g.fillStyle = 'rgba(255,255,255,.45)';
         g.font = `${10 * dpr}px system-ui, sans-serif`;
         g.fillText('100% of target', 4 * dpr, Y(100) - 3 * dpr);
-        const palette = ['#328AFF', '#F8C73A', '#57C057', '#FF663A', '#44A5AB', '#c084fc', '#f472b6', '#a3e635', '#38bdf8', '#fb7185'];
+        const palette = PALETTE;
         list.forEach((r, i) => {
             const pts = r.history.filter((x) => x[0] > from && x[4] > 0);
             if(pts.length < 2) return;
