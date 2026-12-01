@@ -5,14 +5,17 @@
 // code"). One row each, until the ride is over: when it starts (or that the
 // lobby is open), Copy link for the riders, Open to go in as the host.
 //
-// Kept in this browser: group-create.js adds each ride it makes
-// (rememberHosted), and a ride opened from a host link is picked up from its
-// own entry (group/group.js keeps group:<id> with the host key). A ride the
+// From the server (GET /api/host/rides): every ride you host that isn't over,
+// on any device you're signed in on (the household, or Strava). A ride just
+// made here shows at once from this browser's own copy (rememberHosted), and
+// one opened from a host link is picked up from its own entry too. A ride the
 // host ended early drops off once the server says so.
 //
 
 import { xf } from '../functions.js';
 import { rideLink } from '../group/group.js';
+import { FLAVOR } from '../flavor.js';
+import strava from '../models/strava-direct.js';
 
 export const HOSTED_KEY = 'group:hosted';
 const AFTER_MS = 2 * 3600 * 1000;     // a ride stays listed through its cool-down
@@ -27,6 +30,27 @@ export function rememberHosted(ride, storage = globalThis.localStorage) {
     const list = read(storage).filter((r) => r.id !== ride.id);
     list.push(ride);
     try { storage.setItem(HOSTED_KEY, JSON.stringify(list)); } catch(_) {}
+}
+
+// the server's list, kept with this browser's so it shows at once next load
+export function mergeHosted(rides = [], storage = globalThis.localStorage) {
+    const byId = new Map(read(storage).map((r) => [r.id, r]));
+    for(const r of rides) byId.set(r.id, {...byId.get(r.id), ...r});
+    try { storage.setItem(HOSTED_KEY, JSON.stringify([...byId.values()])); } catch(_) {}
+}
+
+// GET /api/host/rides: the household's own copy signs in by itself; on the
+// public site only a Strava rider has rides to ask for
+export async function fetchHosted({fetchImpl = (...a) => fetch(...a)} = {}) {
+    const headers = {};
+    if(FLAVOR === 'public') {
+        if(!strava.isConnected()) return null;
+        headers.authorization = `Bearer ${await strava.token()}`;
+    }
+    // redirect: manual, so a guest copy behind the household login just gets nothing
+    const res = await fetchImpl('/api/host/rides', {headers, redirect: 'manual'});
+    if(!res.ok) return null;
+    return (await res.json())?.rides ?? null;
 }
 
 // every hosted ride this browser knows, not yet over, soonest first
@@ -97,14 +121,25 @@ class MyGroupRides extends HTMLElement {
         this.checked = new Set();
         this.groupMode = false;
         xf.sub('group:hosted', () => this.render(), signal);
+        xf.sub('strava:connected', () => this.refresh(), signal);
         xf.sub('db:groupMode', (on) => { this.groupMode = !!on; this.render(); }, signal);
         this.addEventListener('click', (e) => this.onClick(e), signal);
         this.timer = setInterval(() => this.render(), 1000);
+        this.poll = setInterval(() => this.refresh(), 60000);
         this.render();
+        this.refresh();
+    }
+    // the server's list of your rides, from any device you made them on
+    async refresh() {
+        try {
+            const rides = await fetchHosted();
+            if(rides) { mergeHosted(rides); this.render(); }
+        } catch(_) {}
     }
     disconnectedCallback() {
         this.abort.abort();
         clearInterval(this.timer);
+        clearInterval(this.poll);
     }
     guestLink(r) {
         return rideLink(r.guestOrigin || location.origin, r.id, r.joinKey);

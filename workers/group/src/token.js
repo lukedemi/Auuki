@@ -71,3 +71,38 @@ export function same(a, b) {
     for(let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
     return d === 0;
 }
+
+// A ride's links, kept for its host (GET /api/host/rides): sealed with
+// AES-GCM under a key drawn from TOKEN_SECRET, so D1 alone doesn't give them
+// away. `<iv>.<ciphertext>`, base64url.
+async function sealKey(secret) {
+    if(!secret || secret.length < 16) throw new Error('TOKEN_SECRET is missing or too short');
+    const raw = await crypto.subtle.digest('SHA-256', enc.encode(`${secret}:ride-keys`));
+    return crypto.subtle.importKey('raw', raw, {name: 'AES-GCM'}, false, ['encrypt', 'decrypt']);
+}
+
+export async function seal(value, secret) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await sealKey(secret), enc.encode(JSON.stringify(value)));
+    return `${b64url(iv)}.${b64url(new Uint8Array(ct))}`;
+}
+
+// the value, or null for anything that doesn't open
+export async function unseal(sealed, secret) {
+    if(typeof sealed !== 'string') return null;
+    const [iv, ct] = sealed.split('.');
+    if(!iv || !ct) return null;
+    try {
+        const out = await crypto.subtle.decrypt({name: 'AES-GCM', iv: fromB64url(iv)}, await sealKey(secret), fromB64url(ct));
+        return JSON.parse(new TextDecoder().decode(out));
+    } catch(_) {
+        return null;
+    }
+}
+
+// who hosts, as the Pages side names them: "Name <strava:123>" → strava:123;
+// a household email stays itself
+export function hostIdOf(host) {
+    const m = /<([^<>]+)>\s*$/.exec(String(host ?? ''));
+    return m ? m[1] : String(host ?? '').trim() || null;
+}

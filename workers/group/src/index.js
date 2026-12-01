@@ -17,7 +17,7 @@
 
 import { GroupRide } from './ride.js';
 import { timeline, LOBBY_S } from '../../../src/group/schedule.js';
-import { sign, verify, sha256, randomKey, randomId, same } from './token.js';
+import { sign, verify, sha256, randomKey, randomId, same, seal, unseal, hostIdOf } from './token.js';
 
 export { GroupRide };
 
@@ -45,8 +45,17 @@ async function getRide(env, id) {
     return env.DB.prepare('SELECT * FROM group_rides WHERE id = ?1').bind(id).first();
 }
 
+// a ride's keys: the ones it was made with, or the second pair a ride made
+// before its keys were kept got when it was first listed (hostedRides)
 async function keyOk(ride, key) {
-    return !!ride && typeof key === 'string' && same(await sha256(key), ride.join_hash);
+    if(!ride || typeof key !== 'string') return false;
+    const h = await sha256(key);
+    return same(h, ride.join_hash) || (!!ride.join_hash2 && same(h, ride.join_hash2));
+}
+async function hostKeyOk(ride, key) {
+    if(!ride || typeof key !== 'string') return false;
+    const h = await sha256(key);
+    return same(h, ride.host_hash) || (!!ride.host_hash2 && same(h, ride.host_hash2));
 }
 
 function publicRide(ride) {
@@ -93,9 +102,11 @@ async function create(request, env) {
     const id = randomId();
     const joinKey = randomKey();
     const hostKey = randomKey();
+    const host = email ?? 'dev';
     await env.DB.prepare(
-        'INSERT INTO group_rides (id, title, workout, start_at, duration_s, host, join_hash, host_hash, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)'
-    ).bind(id, title, frozen, startAt, tl.durationS, email ?? 'dev', await sha256(joinKey), await sha256(hostKey), now).run();
+        'INSERT INTO group_rides (id, title, workout, start_at, duration_s, host, join_hash, host_hash, created, host_id, keys) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)'
+    ).bind(id, title, frozen, startAt, tl.durationS, host, await sha256(joinKey), await sha256(hostKey), now,
+        hostIdOf(host), await seal({joinKey, hostKey}, env.TOKEN_SECRET)).run();
 
     const res = await stub(env, id).fetch('https://do/init', {
         method: 'POST',
@@ -130,7 +141,7 @@ async function join(request, env, id) {
     const riderId = previous?.r === id ? previous.p : `r_${randomId(8)}`;
     const email = request.headers.get('Cf-Access-Authenticated-User-Email');
     const name = cleanName(body.name, email ? email.split('@')[0] : 'Rider');
-    const host = typeof body.hostKey === 'string' && same(await sha256(body.hostKey), ride.host_hash);
+    const host = await hostKeyOk(ride, body.hostKey);
     const exp = ride.start_at + ride.duration_s * 1000 + TOKEN_GRACE_MS;
     const token = await sign({r: id, p: riderId, n: name, h: host, exp}, env.TOKEN_SECRET);
 
@@ -138,6 +149,40 @@ async function join(request, env, id) {
         'INSERT INTO group_riders (ride_id, rider_id, name, joined) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (ride_id, rider_id) DO UPDATE SET name = ?3'
     ).bind(id, riderId, name, now).run();
     return json({riderId, token, host, name, server: now});
+}
+
+// ---- the rides you host ----
+// GET /api/host/rides, from the Pages side, which has checked who's asking
+// (household or Strava) and says so in X-Host-Id; this Worker is reachable
+// only through that service binding. Every ride of theirs not yet over, with
+// its links, so the host can find them from any device.
+
+const LISTED_AFTER_MS = 2 * 3600 * 1000;     // listed through its cool-down
+
+async function hostedRides(request, env) {
+    const hostId = request.headers.get('X-Host-Id');
+    if(!hostId) return fail(403, 'who is asking?');
+    const now = Date.now();
+    const {results = []} = await env.DB.prepare(
+        'SELECT * FROM group_rides WHERE host_id = ?1 AND closed IS NULL AND start_at + duration_s * 1000 + ?2 > ?3 ORDER BY start_at LIMIT 50'
+    ).bind(hostId, LISTED_AFTER_MS, now).all();
+    const rides = [];
+    for(let ride of results) {
+        let keys = await unseal(ride.keys, env.TOKEN_SECRET);
+        if(!keys) {
+            // made before keys were kept: give it a second pair (its first
+            // links keep working), once; a racing request's pair wins
+            const joinKey = randomKey(), hostKey = randomKey();
+            await env.DB.prepare('UPDATE group_rides SET join_hash2 = ?1, host_hash2 = ?2, keys = ?3 WHERE id = ?4 AND keys IS NULL')
+                .bind(await sha256(joinKey), await sha256(hostKey), await seal({joinKey, hostKey}, env.TOKEN_SECRET), ride.id).run();
+            ride = await getRide(env, ride.id);
+            keys = await unseal(ride.keys, env.TOKEN_SECRET);
+            if(!keys) continue;
+        }
+        rides.push({id: ride.id, title: ride.title, startAt: ride.start_at, durationS: ride.duration_s,
+            joinKey: keys.joinKey, hostKey: keys.hostKey, guestOrigin: env.GUEST_ORIGIN || null});
+    }
+    return json({rides, server: now});
 }
 
 // ---- the WebSocket ----
@@ -200,6 +245,7 @@ export async function route(request, env) {
     const url = new URL(request.url);
     const parts = url.pathname.split('/').filter(Boolean);   // api, group, :id, …
     if(url.pathname === '/api/host/group' && request.method === 'POST') return create(request, env);
+    if(url.pathname === '/api/host/rides' && request.method === 'GET') return hostedRides(request, env);
     if(parts[0] !== 'api' || parts[1] !== 'group' || !parts[2]) return fail(404, 'not found');
     const id = parts[2];
     const rest = parts.slice(3).join('/');
