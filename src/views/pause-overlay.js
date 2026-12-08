@@ -55,6 +55,13 @@ pause-overlay .po--actions button {
 pause-overlay .po--resume { background: var(--po-colour, #f2a93b); color: #16181d; }
 pause-overlay .po--end { background: #16181d; color: #fff; }
 pause-overlay .po--end.confirm { background: #eb5757; border-color: #eb5757; }
+pause-overlay .po--connect { display: none; background: #4f8ef7; border-color: #4f8ef7 !important; color: #fff; }
+pause-overlay.no-trainer .po--connect { display: inline-block; }
+pause-overlay .po--why { display: none; position: fixed; z-index: 9991; left: 50%; transform: translateX(-50%);
+    top: calc(28% + clamp(9rem, 17vw, 14rem)); width: min(620px, 86vw); text-align: center;
+    font: 600 clamp(0.95rem, 1.3vw, 1.2rem)/1.4 system-ui, sans-serif; color: #fff;
+    background: rgba(22, 24, 29, 0.92); border-radius: 12px; padding: 0.7em 1em; }
+pause-overlay.no-trainer .po--why { display: block; }
 pause-overlay.pedalling { --po-colour: #ff5a4f; }
 pause-overlay.rampback { --po-colour: #3ecf8e; }
 pause-overlay.rampback .po--frame { animation: none; }
@@ -75,15 +82,28 @@ class PauseOverlay extends HTMLElement {
         this.innerHTML = `<div class="po--frame"></div>
             <div class="po--banner" role="button" aria-live="assertive"><span class="po--title">PAUSED</span><span class="po--sub"></span></div>
             <div class="po--actions">
+                <button type="button" class="po--connect">Connect trainer</button>
                 <button type="button" class="po--resume">▶ Resume</button>
                 <button type="button" class="po--end">■ End workout</button>
-            </div>`;
+            </div>
+            <div class="po--why">The trainer isn't connected, so no power is coming in and the ride pauses itself. Connect it and pedal to carry on.</div>`;
         this.$title = this.querySelector('.po--title');
         this.$sub = this.querySelector('.po--sub');
         this.$end = this.querySelector('.po--end');
         this.$resume = this.querySelector('.po--resume');
         this.$resume.addEventListener('click', () => this.onResume(), signal);
         this.$end.addEventListener('click', () => this.onEnd(), signal);
+        // no trainer, no power: say why it keeps pausing (Dec 8, 2026, the
+        // rider's dad: "I can't get past this … if I resume eventually comes
+        // back to this screen", with the trainer disconnected). The button
+        // is the Trainer chip's own switch, so it opens the Bluetooth chooser.
+        this.querySelector('.po--connect').addEventListener('click', () => xf.dispatch('ui:ble:controllable:switch'), signal);
+        this.sources = new Set();
+        for(const id of ['ble:controllable', 'ble:powerMeter', 'ant:controllable', 'ant:powerMeter']) {
+            xf.sub(`${id}:connected`, () => { this.sources.add(id); this.drawTrainer(); }, signal);
+            xf.sub(`${id}:disconnected`, () => { this.sources.delete(id); this.drawTrainer(); }, signal);
+        }
+        this.drawTrainer();
         this.baseTitle = document.title.replace(/^⏸ Paused — /, '');
 
         this.querySelector('.po--banner').addEventListener('pointerup', () => this.onResume(), signal);
@@ -118,6 +138,9 @@ class PauseOverlay extends HTMLElement {
             this.$resume.textContent = '▶ Resume';
             this.$sub.textContent = 'Tap here, press Space or ▶ to resume';
         }
+    }
+    drawTrainer() {
+        this.classList.toggle('no-trainer', this.sources.size === 0);
     }
     drawRampback() {
         if(!this.rampback) return;

@@ -254,6 +254,9 @@ class WorkoutGraph extends HTMLElement {
         }
 
         const index                 = args.index ?? 0;
+        // a reload restores the ride's interval before its workout: the
+        // graph can still hold the default one, with fewer intervals
+        if(!this.workout?.intervals?.[index] || !args.dom?.intervals?.[index]) return;
         const lapTime               = args.lapTime ?? this.workout.intervals[index].duration;
         const $dom                  = args.dom;
         const $parent               = args.parent;

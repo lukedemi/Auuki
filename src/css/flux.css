@@ -586,6 +586,14 @@ svg {
     cursor: pointer;
 }
 
+/* a connected device's first tap only asks (views/connection-switch.js) */
+.connection-switch.confirm {
+    background: #eb5757 !important;
+    color: #fff !important;
+    border-radius: 999px;
+}
+.connection-switch.confirm .connection-switch--label { white-space: nowrap; }
+
 .connection-switch--indicator {
     margin: 0px 1em 0px 0px;
     width: 1.3em;

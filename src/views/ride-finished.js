@@ -136,7 +136,7 @@ class RideFinished extends HTMLElement {
             <div class="rf--list">${rows || '<p style="opacity:0.6">None saved in this browser yet.</p>'}</div>
         </div>`;
         this.querySelector('[data-act="view"]')?.addEventListener('click', () => xf.dispatch('ui:ride-summary:open', this.latest));
-        this.querySelector('[data-act="new"]').addEventListener('click', () => this.hide());
+        this.querySelector('[data-act="new"]').addEventListener('click', () => { this.hide(); xf.dispatch('ui:ride-new'); });
         this.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => xf.dispatch('ui:ride-summary:open', b.dataset.id)));
     }
 }
