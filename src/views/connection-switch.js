@@ -49,8 +49,27 @@ class ConnectionSwitch extends HTMLElement {
     defaultIndicatorClass() {
         return ;
     }
+    // A connected device takes two taps to disconnect (Dec 8, 2026: the
+    // rider's dad tapped Trainer mid-ride and lost the KICKR for ten
+    // minutes): the first shows "Tap again to disconnect" for 3 s.
     onEffect(e) {
+        if(this.status === 'on' && !this.armed) {
+            this.armed = true;
+            this.$label = this.$label ?? this.querySelector('.connection-switch--label');
+            this.label = this.$label?.textContent;
+            if(this.$label) this.$label.textContent = 'Tap again to disconnect';
+            this.classList.add('confirm');
+            this.armTimer = setTimeout(() => this.disarm(), 3000);
+            return;
+        }
+        this.disarm();
         xf.dispatch(`ui:${this.for}:switch`);
+    }
+    disarm() {
+        clearTimeout(this.armTimer);
+        if(this.armed && this.$label && this.label !== undefined) this.$label.textContent = this.label;
+        this.armed = false;
+        this.classList.remove('confirm');
     }
     on(e) {
         this.$indicator.classList.remove(this.loadingClass);
@@ -59,6 +78,7 @@ class ConnectionSwitch extends HTMLElement {
         this.status = 'on';
     }
     off(e) {
+        this.disarm();
         this.$indicator.classList.remove(this.loadingClass);
         this.$indicator.classList.remove(this.onClass);
         this.$indicator.classList.add(this.offClass);

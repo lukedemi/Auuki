@@ -123,6 +123,8 @@ class Watch {
         xf.sub('ui:watchLap',     e => { self.lap();            });
         xf.sub('ui:watchBack',    e => { self.back();           });
         xf.sub('ui:watchJump',    i => { self.jump(i);          });
+        // the end screen's Start a new ride: pedalling starts the workout again
+        xf.sub('ui:ride-new',     e => { self.armAutoStart();   });
         // the pause screen's End workout, which asks for itself
         xf.sub('ui:watchEnd',     e => { self.stop();           });
         xf.sub('ui:watchStop',    e => {
@@ -168,7 +170,11 @@ class Watch {
                 this.hasBeenAutoPaused = true;
             }
 
-            if(power > 40 && this.hasBeenAutoPaused) {
+            // only a paused ride resumes: a stopped one is over (Dec 8, 2026,
+            // the rider's dad: a ride ended while auto-paused left this set,
+            // and pedalling into the next ride "resumed" a bare recording
+            // with the workout never started)
+            if(power > 40 && this.hasBeenAutoPaused && this.isPaused()) {
                 xf.dispatch(`ui:watchResume`);
             }
 
@@ -213,6 +219,12 @@ class Watch {
                 xf.dispatch(`ui:autoStartCounter`, this.autoStartCounter);
             }
         }
+    }
+    armAutoStart() {
+        if(!this.isStopped()) return;
+        this.hasBeenAutoPaused = false;
+        this.autoStartCounter  = 3;
+        xf.dispatch(`ui:autoStartCounter`, this.autoStartCounter);
     }
     // a paused workout, solo: ramp back with the clock stopped first
     shouldRampBack() {
@@ -384,9 +396,13 @@ class Watch {
         if(self.donePrompt) { self.donePrompt = false; xf.dispatch('watch:done-prompt', false); }
         if(self.isStarted() || self.isPaused()) {
             timer.postMessage('stop');
-            // spinning on after the end never starts a new ride over the end screen
+            // spinning on after the end never starts a new ride over the end
+            // screen; "Start a new ride" arms it again (ui:ride-new)
             self.autoStartCounter = -1;
             xf.dispatch(`ui:autoStartCounter`, -1);
+            self.hasBeenAutoPaused = false;
+            self.autoPauseCounter  = 0;
+            self.pausedPedalling   = 0;
 
             xf.dispatch('watch:event', {
                 timestamp: Date.now(),

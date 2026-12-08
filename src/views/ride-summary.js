@@ -23,6 +23,9 @@ import { roomSummary } from '../room.js';
 import { recordChart, cleanTitle, roomLine, cardModel, svgToPng, fileName as pngName, downloadBlob } from '../ride-card.js';
 import { posterSvg } from '../poster.js';
 
+// the same floor as auto-upload.js's MIN_S: shorter is not a ride
+const MIN_S = 5 * 60;
+
 const FEEL = [[1, 'Very strong'], [2, 'Strong'], [3, 'Normal'], [4, 'Meh'], [5, 'Weak']];
 const RPE_WORDS = {1: 'very easy', 3: 'easy', 5: 'moderate', 7: 'hard', 9: 'very hard', 10: 'max'};
 
@@ -202,10 +205,14 @@ class RideSummary extends HTMLElement {
         this.finished = finished;
         this.render();
         this.classList.add('open');
-        if(finished && direct.isConfigured() && (record.summary.status?.intervals ?? 'none') !== 'success') {
+        // a start and a stop is not a ride: under 5 min nothing goes by
+        // itself (Dec 8, 2026: four 2–31 s rides reached the rider's dad's
+        // Strava while his trainer was disconnected); the buttons still can
+        const ride = (record.summary.duration ?? 0) >= MIN_S;
+        if(finished && ride && direct.isConfigured() && (record.summary.status?.intervals ?? 'none') !== 'success') {
             this.upload('intervals');
         }
-        if(finished && flags.strava && stravaDirect.isConnected() && (record.summary.status?.strava ?? 'none') !== 'success') {
+        if(finished && ride && flags.strava && stravaDirect.isConnected() && (record.summary.status?.strava ?? 'none') !== 'success') {
             this.upload('strava');
         }
         try {
