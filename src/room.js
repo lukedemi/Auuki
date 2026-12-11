@@ -59,11 +59,21 @@ function Room(args = {}) {
         } catch(e) {}
     }
 
-    function start() {
+    let listening = false, polling = false;
+    function listen() {
+        if(listening) return;
+        listening = true;
         xf.sub('watch:elapsed', onElapsed);
         xf.sub('watch:started', () => { running = true; if(elapsed - lastLogged >= LOG_EVERY_S) logNow(); });
         xf.sub('watch:paused',  () => { running = false; });
         xf.sub('watch:stopped', () => { logNow(); running = false; });
+    }
+    // poll: false when the readings come another way (telemetry.js answers
+    // the rider whose room it is, Dec 11, 2026, so no household sign-in is needed)
+    function start({poll: doPoll = true} = {}) {
+        listen();
+        if(!doPoll || polling) return;
+        polling = true;
         poll();
         timer = setInterval(poll, POLL_MS);
         document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') poll(); });
@@ -83,6 +93,7 @@ function Room(args = {}) {
 const room = Room();
 if(flags.room && typeof window !== 'undefined' && typeof document !== 'undefined' && typeof fetch === 'function' && !globalThis.__AUUKI_NO_ROOM__) {
     whenHousehold(() => room.start());
+    xf.sub('telemetry:room', (r) => { room.start({poll: false}); if(r && !r.error) room.onReading(r); });
 }
 
 // what the ride's log says, for the end screen: first and last, the fans' minutes

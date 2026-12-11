@@ -30,13 +30,18 @@ export async function sha256(s) {
 }
 
 // the Strava athlete behind this request's bearer token, or null
-export async function whoIs(request, env, {fetcher = (...a) => fetch(...a), now = Date.now()} = {}) {
+export async function whoIs(request, env, deps = {}) {
     const m = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '');
-    if(!m) return null;
-    const hash = await sha256(m[1]);
+    return m ? whoIsToken(m[1], env, deps) : null;
+}
+
+// the same, from the token itself (a closing page's beacon carries it in the body)
+export async function whoIsToken(token, env, {fetcher = (...a) => fetch(...a), now = Date.now()} = {}) {
+    if(typeof token !== 'string' || !/^\S{1,400}$/.test(token)) return null;
+    const hash = await sha256(token);
     const hit = await env.DB.prepare('SELECT athlete_id, name FROM rider_tokens WHERE token_hash = ? AND expires_at > ?').bind(hash, now).first();
     if(hit) return {id: hit.athlete_id, name: hit.name};
-    const r = await fetcher(STRAVA_ATHLETE, {headers: {authorization: `Bearer ${m[1]}`}});
+    const r = await fetcher(STRAVA_ATHLETE, {headers: {authorization: `Bearer ${token}`}});
     if(!r.ok) return null;
     const a = await r.json().catch(() => null);
     if(!a?.id) return null;
