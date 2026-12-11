@@ -367,6 +367,11 @@ class RideSummary extends HTMLElement {
         const fields = this.pending, id = this.rideId, redraw = this.redraw;
         this.pending = null;
         this.redraw = false;
+        // to the ride's traces (trace.js), for the coach: what the rider said about it
+        const s = this.summary ?? {};
+        xf.dispatch('ride:rated', {ride: id, changed: Object.keys(fields), title: s.name ?? null, rpe: s.rpe ?? null,
+            feel: s.feel ?? null, notes: typeof s.notes === 'string' ? s.notes.slice(0, 4000) : null,
+            strava: s.strava_id ?? null, intervals: s.intervals_id ?? null});
         const $h = this.querySelector('[data-hint="saved"]');
         try {
             const summary = await models.activity.update(id, fields);

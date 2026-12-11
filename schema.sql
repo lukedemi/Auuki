@@ -1,14 +1,19 @@
 -- D1 `auuki`: debug traces sent by the app (src/trace.js), written by
--- functions/api/trace.js. Read them with scripts/traces.mjs.
+-- functions/api/telemetry.js (and trace.js, the household site's older door).
+-- Read them with scripts/traces.mjs, or lukedemi/bikes tools/infergno.py.
 CREATE TABLE IF NOT EXISTS sessions (
     session  TEXT PRIMARY KEY,   -- one page load
     started  INTEGER,            -- ms
     last     INTEGER,            -- ms, newest row
-    who      TEXT,               -- the Access user
+    who      TEXT,               -- the Access user, or "Name (strava id)"
     ua       TEXT,
     version  TEXT,               -- the deployed commit
-    rows     INTEGER DEFAULT 0
+    rows     INTEGER DEFAULT 0,
+    athlete  INTEGER             -- the Strava athlete it was sent as (telemetry.js); kept longer
 );
+-- added Dec 11, 2026, to a table that already existed:
+--   ALTER TABLE sessions ADD COLUMN athlete INTEGER;
+CREATE INDEX IF NOT EXISTS sessions_athlete ON sessions(athlete, started);
 CREATE TABLE IF NOT EXISTS traces (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     session  TEXT NOT NULL,

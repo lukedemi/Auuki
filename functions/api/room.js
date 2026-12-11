@@ -76,23 +76,30 @@ export function viaAccess(request) {
 
 export async function onRequestGet({request, env}) {
     if(!viaAccess(request)) return json({error: 'household only'}, 403);
-    if(!env.HA_URL || !env.HA_TOKEN) return json({error: 'Home Assistant is not configured'}, 503);
+    const r = await readRoom(env);
+    return json(r, r.error ? (r.status ?? 502) : 200);
+}
+
+// the room as it is now, or {error}; also read by /api/telemetry for the
+// rider whose room it is (telemetry.js)
+export async function readRoom(env, fetcher = (...a) => fetch(...a)) {
+    if(!env.HA_URL || !env.HA_TOKEN) return {error: 'Home Assistant is not configured', status: 503};
     const ids = Object.values(ENTITIES).flat();
     const body = JSON.stringify({template: template(ids)});
     let last = null;
     // the house's front door (a Tailscale Funnel) drops a connection now and then
     for(let i = 0; i < 3; i++) {
         try {
-            const r = await fetch(`${env.HA_URL.replace(/\/$/, '')}/api/template`, {
+            const r = await fetcher(`${env.HA_URL.replace(/\/$/, '')}/api/template`, {
                 method: 'POST',
                 headers: {'Authorization': `Bearer ${env.HA_TOKEN}`, 'Content-Type': 'application/json'},
                 body,
             });
             if(!r.ok) { last = `Home Assistant answered ${r.status}`; if(r.status < 500) break; continue; }
-            return json(shape(JSON.parse(await r.text())));
+            return shape(JSON.parse(await r.text()));
         } catch(e) {
             last = e.message;
         }
     }
-    return json({error: last ?? 'Home Assistant did not answer'}, 502);
+    return {error: last ?? 'Home Assistant did not answer', status: 502};
 }
