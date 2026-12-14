@@ -78,15 +78,16 @@ describe('the live chart keeps one axis for the ride', () => {
     });
 });
 
-// Dec 14, 2026: 10 min · 30 min · 1 hr · Ride, Ride looking ahead like the
-// rest, and at the workout's end the now line walking to the right edge.
-import { frame, WINDOWS } from '../src/views/live-chart.js';
+// Dec 14, 2026: 10 min · 30 min · 1 hr (Ride dropped the same day), and at
+// the workout's end the now line walking to the right edge.
+import { frame, WINDOWS, cadenceY, CAD_BAND, windowStats } from '../src/views/live-chart.js';
 
 describe('the live chart windows', () => {
     const nowAt = ({from, to}, last) => (last - from) / (to - from);
 
-    test('10 min, 30 min, 1 hr and Ride', () => {
-        expect(WINDOWS.map((w) => w.label)).toEqual(['10 min', '30 min', '1 hr', 'Ride']);
+    test('10 min, 30 min and 1 hr; no Ride', () => {
+        expect(WINDOWS.map((w) => w.label)).toEqual(['10 min', '30 min', '1 hr']);
+        expect(WINDOWS.every((w) => Number.isFinite(w.s))).toBe(true);
     });
 
     test('every window puts now two-thirds across while the workout has time left', () => {
@@ -95,19 +96,6 @@ describe('the live chart windows', () => {
             const f = frame({span: w.s, last, remaining: 3600});
             expect(nowAt(f, last)).toBeCloseTo(2 / 3);
         }
-        // Ride covers the whole ride so far
-        const r = frame({span: Infinity, last: 5400, remaining: 3600});
-        expect(r.from).toBe(0);
-        expect(r.to).toBeCloseTo(8100);
-    });
-
-    test('Ride opens like the 10-minute window, then grows from the start', () => {
-        const a = frame({span: Infinity, last: 100, remaining: 3600}), b = frame({span: 600, last: 100, remaining: 3600});
-        expect(a.from).toBeCloseTo(b.from);
-        expect(a.to).toBeCloseTo(b.to);
-        const f = frame({span: Infinity, last: 1200, remaining: 3600});
-        expect(f.from).toBe(0);
-        expect(nowAt(f, 1200)).toBeCloseTo(2 / 3);
     });
 
     test('near the end the window stops at the end and now walks right', () => {
@@ -119,15 +107,27 @@ describe('the live chart windows', () => {
         const thirty = frame({span: 1800, last, remaining});
         expect(thirty).toEqual({from: 6900, to: 8700});
         expect(nowAt(thirty, last)).toBeCloseTo(5 / 6);
-        // and Ride (it would look 70 minutes ahead)
-        expect(frame({span: Infinity, last, remaining})).toEqual({from: 0, to: 8700});
         // the last second: now at the right edge
         expect(nowAt(frame({span: 1800, last: 8699, remaining: 1}), 8699)).toBeCloseTo(1, 2);
     });
 
     test('with nothing ahead, the window is all past', () => {
         expect(frame({span: 3600, last: 7200, remaining: null})).toEqual({from: 3600, to: 7200});
-        expect(frame({span: Infinity, last: 7200, remaining: null})).toEqual({from: 0, to: 7200});
-        expect(frame({span: Infinity, last: 20, remaining: null})).toEqual({from: 0, to: 60});
+    });
+});
+
+describe('cadence on the live chart', () => {
+    test('a strip along the bottom, clamped to 50-120 rpm', () => {
+        const H = 200;
+        expect(cadenceY(50, H)).toBeCloseTo(H - 2);
+        expect(cadenceY(120, H)).toBeCloseTo(H - 2 - (H * CAD_BAND - 4));
+        expect(cadenceY(0, H)).toBe(cadenceY(50, H));
+        expect(cadenceY(200, H)).toBe(cadenceY(120, H));
+        expect(cadenceY(90, H)).toBeLessThan(cadenceY(80, H));
+    });
+
+    test('the header averages cadence while pedalling', () => {
+        expect(windowStats([{w: 200, hr: 140, cad: 90}, {w: 0, hr: 140, cad: 0}, {w: 200, hr: 140, cad: 80}]).cad).toBe(85);
+        expect(windowStats([{w: 200, hr: 140}]).cad).toBe(null);
     });
 });

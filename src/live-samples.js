@@ -1,7 +1,7 @@
 //
 // Live samples: one row a second while the timer runs, for the live charts.
 //
-// {t: elapsed s, w: power (the chosen source, 1 s), hr, target: the
+// {t: elapsed s, w: power (the chosen source, 1 s), hr, cad, target: the
 // workout's power target, iv / st: the workout's interval and step that
 // second, -1 when no workout is running — the plan the ride was meant to
 // follow, for the end screen's image}. The live chart in the Graph panel and the actual
@@ -34,7 +34,7 @@ function LiveSamples(args = {}) {
     // a reloaded ride: one record a second, in order (models.js Session)
     function onRestore(records = []) {
         if(samples.length) return;
-        samples = records.map((r, i) => ({ t: i + 1, w: r.power ?? 0, hr: r.heart_rate ?? 0, target: 0,
+        samples = records.map((r, i) => ({ t: i + 1, w: r.power ?? 0, hr: r.heart_rate ?? 0, cad: r.cadence ?? 0, target: 0,
             bal: (r.left_right_balance ?? 0xFF) === 0xFF ? null : 100 - (r.left_right_balance & 0x7F) }));
         xf.dispatch('live:sample', samples);
     }

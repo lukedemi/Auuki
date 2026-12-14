@@ -56,8 +56,8 @@ describe('live chart arithmetic', () => {
     });
 
     test('window stats: mean power, mean HR over the samples that have one', () => {
-        expect(windowStats([{w: 200, hr: 0}, {w: 300, hr: 150}])).toEqual({w: 250, hr: 150, bal: null});
-        expect(windowStats([])).toEqual({w: null, hr: null, bal: null});
+        expect(windowStats([{w: 200, hr: 0}, {w: 300, hr: 150}])).toEqual({w: 250, hr: 150, cad: null, bal: null});
+        expect(windowStats([])).toEqual({w: null, hr: null, cad: null, bal: null});
     });
 
     test('window balance is weighted by power and leaves out coasting', () => {

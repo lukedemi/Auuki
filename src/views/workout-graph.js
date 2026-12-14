@@ -3,7 +3,7 @@ import { formatTime, translate } from '../utils.js';
 import { models } from '../models/models.js';
 import { g } from './graph.js';
 import liveSamples from '../live-samples.js';
-import { smooth, bucket } from './live-chart.js';
+import { smooth, bucket, hrRange } from './live-chart.js';
 import { barWidths } from './bar-widths.js';
 
 
@@ -281,8 +281,10 @@ class WorkoutGraph extends HTMLElement {
             this.maxPower = intervalsToMaxPower(this.workout.intervals, this.ftp);
             this.insertAdjacentHTML('beforeend',
                 `<svg class="workout-graph--actual" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible">` +
-                `<polyline fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" points=""/></svg>`);
-            this.dom.actual = this.querySelector('.workout-graph--actual polyline');
+                `<polyline class="workout-graph--hr" fill="none" style="stroke: var(--zone-red, #ff6b6b)" stroke-width="1.4" stroke-linejoin="round" opacity="0.85" points=""/>` +
+                `<polyline class="workout-graph--power" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" points=""/></svg>`);
+            this.dom.actual = this.querySelector('.workout-graph--power');
+            this.dom.hr     = this.querySelector('.workout-graph--hr');
             this.drawActual();
         }
 
@@ -301,11 +303,18 @@ class WorkoutGraph extends HTMLElement {
     // Elapsed seconds to a point on the bars: find the interval the second
     // falls in and place it across that interval's bar group, so the line
     // lands on the same blocks the plan drew. 10 s of power, one point per
-    // couple of pixels.
+    // couple of pixels. Heart rate under it, on its own scale: 80 to 190 bpm
+    // up the graph's height, widened (never narrowed) when the ride goes
+    // outside it, as in the live chart above (rider, Dec 14, 2026: "The
+    // bottom chart should get heart rate on it").
     drawActual() {
         if(!equals(this.type, 'workout') || !this.dom?.actual || !this.dom.intervals?.length) return;
         const rows = liveSamples.all();
-        if(rows.length < 2) { this.dom.actual.setAttribute('points', ''); return; }
+        if(rows.length < 2) {
+            this.dom.actual.setAttribute('points', '');
+            this.dom.hr?.setAttribute('points', '');
+            return;
+        }
 
         const self = this;
         const box = this.getBoundingClientRect();
@@ -335,6 +344,21 @@ class WorkoutGraph extends HTMLElement {
               .filter(([px]) => px != null)
               .map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`);
         this.dom.actual.setAttribute('points', line.join(' '));
+
+        if(!this.dom.hr) return;
+        const hrPts = rows.filter((r) => r.t < total && r.hr > 0);
+        if(hrPts.length < 2) { this.dom.hr.setAttribute('points', ''); return; }
+        // a new ride starts the axis over
+        if(!this.hrAxis || rows.length < (this.hrAxisLen ?? 0)) this.hrAxis = [80, 190];
+        this.hrAxisLen = rows.length;
+        const hb = bucket(hrPts, cols, (r) => r.hr);
+        this.hrAxis = hrRange(hb.map(([, v]) => v), this.hrAxis);
+        const [lo, hi] = this.hrAxis;
+        const hrLine = hb
+              .map(([t, v]) => [toX(t), h - (h * 0.95) * (v - lo) / (hi - lo)])
+              .filter(([px]) => px != null)
+              .map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`);
+        this.dom.hr.setAttribute('points', hrLine.join(' '));
     }
 }
 

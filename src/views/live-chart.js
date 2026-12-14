@@ -2,8 +2,9 @@
 // The live chart, in the Graph panel on the home page.
 //
 // Power over the workout's targets (blocks coloured by zone), heart rate on
-// its own scale, over a window tapped through 10 min · 30 min · 1 hr · Ride,
-// with the window's average power and heart rate in the header. Reads
+// its own scale and cadence in a strip along the bottom, over a window
+// tapped through 10 min · 30 min · 1 hr, with the window's average power,
+// heart rate and cadence in the header. Reads
 // live-samples.js, so it draws while the timer runs and keeps the last ride
 // on screen after it stops.
 //
@@ -15,15 +16,16 @@
 // step running and its time left (ahead()), fainter than the past, with the
 // time to the next change and its watts at that edge.
 //
-// Ride looks ahead the same way (rider, Dec 14, 2026: "10 minutes, 30
-// minutes, 1 hour, and ride. Ride should also have a little bit of a look
-// forward, same percentage as the other ones. So that line is in the same
-// spot. And then of course at the end of the workout, just the current line
-// just moves forward all the way to the end"): the whole ride so far is the
-// left two-thirds. In every window, once the workout's end is nearer than
-// the window's future, the window stops at the end and the now line walks
-// right to meet it; with no workout ahead (a free ride, or one finished)
-// the window is all past, now at its right edge. frame() is that geometry.
+// At the end of the workout (rider, Dec 14, 2026: "at the end of the
+// workout, just the current line just moves forward all the way to the
+// end"): once the workout's end is nearer than the window's future, the
+// window stops at the end and the now line walks right to meet it; with no
+// workout ahead (a free ride, or one finished) the window is all past, now
+// at its right edge. frame() is that geometry.
+//
+// There is no whole-ride window (rider, Dec 14, 2026: "get rid of the ride
+// button at the top and make it 10 minutes, 30 minutes, and an hour"): the
+// workout graph underneath is the whole ride, and carries heart rate too.
 //
 
 import { xf, exists } from '../functions.js';
@@ -35,23 +37,15 @@ const WINDOWS = [
     { key: '10m',  label: '10 min', s: 600,      smooth: 5 },
     { key: '30m',  label: '30 min', s: 1800,     smooth: 10 },
     { key: '1h',   label: '1 hr',   s: 3600,     smooth: 15 },
-    { key: 'ride', label: 'Ride',   s: Infinity, smooth: 15 },
 ];
 const DEFAULT_WINDOW = '10m';
-const RIDE_MIN = 600;              // Ride's narrowest span, the first minutes
 
 // The window's left and right edges, in ride seconds. span: the window's
-// seconds (Infinity for Ride). last: the newest sample. remaining: the
-// workout's seconds left, or null when nothing is ahead.
+// seconds. last: the newest sample. remaining: the workout's seconds left,
+// or null when nothing is ahead.
 export function frame({span, last, remaining = null}) {
     const ahead = remaining !== null && remaining > 0;
     const end = last + (ahead ? remaining : 0);
-    if(!Number.isFinite(span)) {
-        if(!ahead) return { from: 0, to: Math.max(last, 60) };
-        const s = Math.max(RIDE_MIN, last / (1 - FUTURE));
-        const from = Math.min(0, last - s * (1 - FUTURE));
-        return { from, to: Math.min(from + s, end) };
-    }
     const to = Math.min(last + span * FUTURE, end);
     return { from: to - span, to };
 }
@@ -76,6 +70,8 @@ live-chart .lc--win {
 live-chart .lc--win.active { opacity: 1; background: var(--chrome, #333); }
 live-chart .lc--stats { margin-left: auto; font-variant-numeric: tabular-nums; opacity: 0.85; }
 live-chart .lc--stats b { font-weight: 700; }
+live-chart .lc--stats .lc--hr { color: var(--zone-red, #ff6b6b); }
+live-chart .lc--stats .lc--cad { color: var(--cadence-color, #c39bff); }
 live-chart svg { flex: 1; width: 100%; min-height: 0; display: block; }
 live-chart .lc--empty { fill: currentColor; opacity: 0.45; font-size: 14px; }
 live-chart .lc--grid { stroke: currentColor; opacity: 0.12; }
@@ -138,20 +134,34 @@ export function hrRange(hs, was = [80, 190]) {
     return [Math.min(was[0], Math.min(...hs) - 5), Math.max(was[1], Math.max(...hs) + 5)];
 }
 
+// Cadence lives in a strip along the bottom of the chart, on its own fixed
+// scale, so it reads on its own instead of tangling with power and heart
+// rate in the middle (rider, Dec 14, 2026: "the top chart needs cadence").
+// CAD_BAND of the height, CAD_LO to CAD_HI rpm, clamped.
+export const CAD_BAND = 0.3;
+export const CAD_LO = 50, CAD_HI = 120;
+export function cadenceY(rpm, H) {
+    const v = Math.max(CAD_LO, Math.min(CAD_HI, rpm));
+    return H - 2 - (H * CAD_BAND - 4) * (v - CAD_LO) / (CAD_HI - CAD_LO);
+}
+
 // m:ss
 const mss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 export function windowStats(rows) {
     const n = rows.length;
-    if(!n) return { w: null, hr: null, bal: null };
+    if(!n) return { w: null, hr: null, cad: null, bal: null };
     const w = Math.round(rows.reduce((a, r) => a + (r.w || 0), 0) / n);
     const hrs = rows.filter((r) => r.hr > 0);
     const hr = hrs.length ? Math.round(hrs.reduce((a, r) => a + r.hr, 0) / hrs.length) : null;
+    // cadence pedalling only, as head units average it
+    const cads = rows.filter((r) => r.cad > 0);
+    const cad = cads.length ? Math.round(cads.reduce((a, r) => a + r.cad, 0) / cads.length) : null;
     // balance weighted by power, as head units average it; pedalling only
     const bals = rows.filter((r) => r.bal !== null && r.bal !== undefined && r.w > 0);
     const wsum = bals.reduce((a, r) => a + r.w, 0);
     const bal = wsum > 0 ? Math.round(bals.reduce((a, r) => a + r.bal * r.w, 0) / wsum) : null;
-    return { w, hr, bal };
+    return { w, hr, cad, bal };
 }
 
 class LiveChart extends HTMLElement {
@@ -237,7 +247,7 @@ class LiveChart extends HTMLElement {
 
         const st = windowStats(rows);
         this.$stats.innerHTML = st.w == null ? '' :
-            `avg <b>${st.w}</b> W${st.hr ? ` · <b>${st.hr}</b> bpm` : ''}${st.bal !== null ? ` · L/R <b>${st.bal}/${100 - st.bal}</b>` : ''}`;
+            `avg <b>${st.w}</b> W${st.hr ? ` · <b class="lc--hr">${st.hr}</b> bpm` : ''}${st.cad ? ` · <b class="lc--cad">${st.cad}</b> rpm` : ''}${st.bal !== null ? ` · L/R <b>${st.bal}/${100 - st.bal}</b>` : ''}`;
 
         if(rows.length < 2) {
             this.$svg.innerHTML = `<text class="lc--empty" x="${W / 2}" y="${H / 2 + 34}" text-anchor="middle">Draws while the timer runs</text>`;
@@ -254,7 +264,7 @@ class LiveChart extends HTMLElement {
         const next = live ? nextChange(rest) : null;
         const n = Math.max(1, this.win.smooth);
         const ps = smooth(rows.map((r) => r.w || 0), n);
-        const smoothed = rows.map((r, i) => ({ t: r.t, w: ps[i], hr: r.hr, target: r.target }));
+        const smoothed = rows.map((r, i) => ({ t: r.t, w: ps[i], hr: r.hr, cad: r.cad, target: r.target }));
         const pmax = powerTop({workout: p.workout, ftp, intensity: p.intensity || 100});
         const y = (w) => H - (H - 4) * Math.min(w, pmax) / pmax;
 
@@ -326,6 +336,22 @@ class LiveChart extends HTMLElement {
             const yh = (v) => H - (H - 4) * (v - lo) / (hi - lo);
             const pts = bucket(hrRows, cols, (r) => r.hr).map(([t, v]) => `${x(t).toFixed(1)},${yh(v).toFixed(1)}`);
             out.push(`<polyline points="${pts.join(' ')}" fill="none" style="stroke: var(--zone-red, #ff6b6b)" stroke-width="1.5" opacity="0.85"/>`);
+        }
+
+        // cadence, in its strip along the bottom; a gap where he coasted
+        const runs = [];
+        let run = [];
+        for(const r of smoothed) {
+            if(r.cad > 0) run.push(r);
+            else if(run.length) { runs.push(run); run = []; }
+        }
+        if(run.length) runs.push(run);
+        const pedalled = runs.reduce((a, r) => a + r.length, 0);
+        for(const r of runs) {
+            if(r.length < 2) continue;
+            const c = Math.max(2, Math.round(cols * r.length / Math.max(1, pedalled)));
+            const cp = bucket(r, c, (q) => q.cad).map(([t, v]) => `${x(t).toFixed(1)},${cadenceY(v, H).toFixed(1)}`);
+            out.push(`<polyline class="lc--cadline" points="${cp.join(' ')}" fill="none" style="stroke: var(--cadence-color, #c39bff)" stroke-width="1.5" stroke-linejoin="round" opacity="0.9"/>`);
         }
 
         // power
