@@ -1,4 +1,4 @@
-import { equals, exists, xf } from './functions.js';
+import { exists, xf } from './functions.js';
 
 const notes = [
     {}, // 0
@@ -26,8 +26,8 @@ function Sound(args) {
     // first touch or key press anywhere (this fork, Nov 13, 2026).
     function unlock() {
         try {
-            if(!exists(audioContext)) audioContext = new AudioContext();
-            if(audioContext.state === 'suspended') audioContext.resume();
+            const ctx = context();
+            if(ctx.state === 'suspended') ctx.resume().then(report, () => {});
         } catch(e) {
             console.warn(':sound :unlock :error', e);
         }
@@ -46,48 +46,81 @@ function Sound(args) {
         osc.stop(time + 0.2);
     }
 
+    // Chrome lets a page make sound only after a tap or key press on it,
+    // and an auto-started ride (devices reconnected on load, the workout
+    // starting on the first pedal stroke) has neither: on Dec 14, 2026 every
+    // beep of the ride fired into a suspended context and nothing was heard
+    // (rider: "the volume isn't working"). So while a ride is under way and
+    // the sound cannot play, sound:blocked puts a banner on the ride screen
+    // (views/sound-unlock.js) until the first tap or key press opens it.
+    let riding = false;
+    function running() {
+        return exists(audioContext) && audioContext.state === 'running';
+    }
+    function report() {
+        xf.dispatch('sound:blocked', riding && volume > 0 && !running());
+    }
+    function context() {
+        if(!exists(audioContext)) {
+            audioContext = new AudioContext();
+            audioContext.addEventListener('statechange', report);
+        }
+        return audioContext;
+    }
+    // resume() never settles without a gesture, so the answer is the state
+    // a moment later, not the promise
+    function wake() {
+        try {
+            const ctx = context();
+            if(ctx.state === 'suspended') ctx.resume().catch(() => {});
+        } catch(e) {
+            console.warn(':sound :wake :error', e);
+        }
+        setTimeout(report, 400);
+    }
+
     function start() {
         abortController = new AbortController();
         let signal = { signal: abortController.signal };
 
-        for(const type of ['pointerdown', 'keydown', 'touchstart']) {
+        for(const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
             window.addEventListener(type, unlock, {capture: true, passive: true, signal: abortController.signal});
         }
 
         let first = true;
         xf.sub(`db:volume`, x => {
             volume = x;
+            report();
             if(first) { first = false; return; }
             unlock();
             blip();
         }, signal);
 
         xf.sub('watch:started', _ => {
-            if(!exists(audioContext)) {
-                audioContext = new AudioContext();
-            }
+            riding = true;
+            wake();
+        }, signal);
+
+        xf.sub('watch:stopped', _ => {
+            riding = false;
+            report();
         }, signal);
 
         xf.sub('watch:beep', _ => {
-            if(!exists(audioContext)) unlock();
-            if(audioContext?.state === 'suspended') audioContext.resume();
-            xf.dispatch('sound:beep', {volume, state: audioContext?.state ?? 'none'});
+            if(!exists(audioContext) || audioContext.state === 'suspended') wake();
+            xf.dispatch('sound:beep', {
+                volume,
+                state: audioContext?.state ?? 'none',
+                activated: globalThis.navigator?.userActivation?.hasBeenActive ?? null,
+            });
             if(!exists(audioContext) || volume <= 0) return;
             interval();
         }, signal);
 
+        // a pause cuts the countdown short; the context itself stays awake,
+        // since waking it again needs a gesture a pedal stroke is not
         xf.sub('watch:paused', _ => {
-            if(exists(oscillator)) {
-                audioContext.suspend();
-            }
-        }, signal);
-
-        xf.sub('watch:started', _ => {
-            if(exists(audioContext) && exists(oscillator)) {
-                if(equals(audioContext.state, 'suspended')) {
-                    audioContext.resume();
-                }
-            }
+            try { oscillator?.stop(); } catch(e) {}
         }, signal);
     }
 

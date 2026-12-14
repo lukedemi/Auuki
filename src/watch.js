@@ -5,7 +5,7 @@ import { models } from './models/models.js';
 import { ControlMode, } from './ble/enums.js';
 import { TimerStatus, EventType, } from './activity/enums.js';
 import { extendInterval } from './workouts/extend.js';
-import { isLapInstruction } from './workouts/zwo.js';
+import { isLapInstruction, cueText } from './workouts/zwo.js';
 
 // const timer = new Worker('./timer.js');
 const timer = new Worker(new URL('./timer.js', import.meta.url));
@@ -722,13 +722,16 @@ function flattenMessages(intervals) {
                 // a plan cached before zwo.js dropped them may still carry one
                 if(isLapInstruction(textEvent.message)) continue;
 
+                const message = cueText(textEvent.message);
+                if(empty(message)) continue;
+
                 const start    = cursor + textEvent.offset;
                 const duration = exists(textEvent.duration) ? textEvent.duration : defaultDuration;
 
                 textEvents.push({
                     start,
                     end: start + duration,
-                    message: textEvent.message,
+                    message,
                 });
             }
 

@@ -113,6 +113,24 @@ export function isLapInstruction(message) {
     return /^\s*(please\s+)?(press\s+|hit\s+|push\s+)?(the\s+)?lap(\s+button)?\s*[.!]*\s*$/i.test(String(message ?? ''));
 }
 
+// What the rider reads of a cue. intervals.icu writes a repeat block's
+// header line into its cue with the count on a line of its own ("Set 1 —
+// overs at 310 W\n4x", Dec 14, 2026), and a step planned to wait for LAP
+// starts "Press lap" (the coach's step text sits after it since Dec 14, so
+// it reaches the screen: "Press lap Cool-down lap"). The count is the
+// block's structure and the lap words mean nothing here (isLapInstruction),
+// so both go; so does a comma left where a cadence was read out of the text.
+export function cueText(message) {
+    return String(message ?? '')
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => line && !/^\d+\s*x$/i.test(line))
+        .join(' · ')
+        .replace(/^(please\s+)?(press|hit|push)\s+(the\s+)?lap(\s+button)?\b[\s:,.—–-]*/i, '')
+        .replace(/[\s,;:—–-]+$/, '')
+        .trim();
+}
+
 function readTextEvents(el) {
     const nodes = el.children || [];
     const acc   = [];
