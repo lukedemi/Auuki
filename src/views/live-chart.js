@@ -2,7 +2,7 @@
 // The live chart, in the Graph panel on the home page.
 //
 // Power over the workout's targets (blocks coloured by zone), heart rate on
-// its own scale, over a window tapped through 2 min · 10 min · 30 min · Ride,
+// its own scale, over a window tapped through 10 min · 30 min · 1 hr · Ride,
 // with the window's average power and heart rate in the header. Reads
 // live-samples.js, so it draws while the timer runs and keeps the last ride
 // on screen after it stops.
@@ -13,8 +13,17 @@
 // interval, and it's pretty hard to tell how far away I am"). Now is a line
 // two-thirds across; to its right the workout's coming targets, from the
 // step running and its time left (ahead()), fainter than the past, with the
-// time to the next change and its watts at that edge. Ride fits the whole
-// ride and has no future.
+// time to the next change and its watts at that edge.
+//
+// Ride looks ahead the same way (rider, Dec 14, 2026: "10 minutes, 30
+// minutes, 1 hour, and ride. Ride should also have a little bit of a look
+// forward, same percentage as the other ones. So that line is in the same
+// spot. And then of course at the end of the workout, just the current line
+// just moves forward all the way to the end"): the whole ride so far is the
+// left two-thirds. In every window, once the workout's end is nearer than
+// the window's future, the window stops at the end and the now line walks
+// right to meet it; with no workout ahead (a free ride, or one finished)
+// the window is all past, now at its right edge. frame() is that geometry.
 //
 
 import { xf, exists } from '../functions.js';
@@ -23,11 +32,29 @@ import liveSamples from '../live-samples.js';
 import { ahead, nextChange } from '../plan-ahead.js';
 
 const WINDOWS = [
-    { key: '2m',   label: '2 min',  s: 120,      smooth: 3 },
     { key: '10m',  label: '10 min', s: 600,      smooth: 5 },
     { key: '30m',  label: '30 min', s: 1800,     smooth: 10 },
+    { key: '1h',   label: '1 hr',   s: 3600,     smooth: 15 },
     { key: 'ride', label: 'Ride',   s: Infinity, smooth: 15 },
 ];
+const DEFAULT_WINDOW = '10m';
+const RIDE_MIN = 600;              // Ride's narrowest span, the first minutes
+
+// The window's left and right edges, in ride seconds. span: the window's
+// seconds (Infinity for Ride). last: the newest sample. remaining: the
+// workout's seconds left, or null when nothing is ahead.
+export function frame({span, last, remaining = null}) {
+    const ahead = remaining !== null && remaining > 0;
+    const end = last + (ahead ? remaining : 0);
+    if(!Number.isFinite(span)) {
+        if(!ahead) return { from: 0, to: Math.max(last, 60) };
+        const s = Math.max(RIDE_MIN, last / (1 - FUTURE));
+        const from = Math.min(0, last - s * (1 - FUTURE));
+        return { from, to: Math.min(from + s, end) };
+    }
+    const to = Math.min(last + span * FUTURE, end);
+    return { from: to - span, to };
+}
 const STORE = 'live-chart-window';
 const FUTURE = 1 / 3;              // of a fixed window, ahead of now
 const ZONE_VAR = {
@@ -141,7 +168,7 @@ class LiveChart extends HTMLElement {
 
         let saved = null;
         try { saved = localStorage.getItem(STORE); } catch(e) {}
-        this.win = WINDOWS.find((w) => w.key === saved) ?? WINDOWS[1];
+        this.win = WINDOWS.find((w) => w.key === saved) ?? WINDOWS.find((w) => w.key === DEFAULT_WINDOW);
         this.ftp = models.ftp.default ?? 250;
 
         this.innerHTML = `
@@ -196,10 +223,16 @@ class LiveChart extends HTMLElement {
 
         const all = liveSamples.all();
         const last = all.length ? all[all.length - 1].t : 0;
-        const fixed = Number.isFinite(this.win.s);
-        // a fixed window: two-thirds behind now, a third ahead, from the first
-        // second (the start of a ride is an empty left, not a moving now line)
-        const from = fixed ? last - this.win.s * (1 - FUTURE) : 0;
+        const ftp = this.ftp || 250;
+        const p = this.plan ?? {};
+        const plan = {workout: p.workout, iv: p.iv, st: p.st, stepLeft: p.stepLeft, target: p.target, ftp, intensity: p.intensity || 100};
+        // a workout under way has a future; everything else is all past
+        const live = exists(p.workout) && p.status === 'started';
+        const rest = live ? ahead({...plan, seconds: 24 * 3600}) : [];
+        const remaining = rest.length ? rest[rest.length - 1].to : null;
+        // two-thirds behind now, a third ahead, from the first second (the
+        // start of a ride is an empty left, not a moving now line)
+        const { from, to } = frame({span: this.win.s, last, remaining});
         const rows = all.filter((r) => r.t > from);
 
         const st = windowStats(rows);
@@ -211,18 +244,14 @@ class LiveChart extends HTMLElement {
             return;
         }
 
-        // x: a fixed window fills from the left, then scrolls; Ride fits it all
         const x0 = from;
-        const x1 = fixed ? from + this.win.s : Math.max(last, 60);
+        const x1 = to;
         const padL = 34;
         const x = (t) => padL + (W - padL) * (t - x0) / (x1 - x0);
 
-        const ftp = this.ftp || 250;
-        const p = this.plan ?? {};
-        const plan = {workout: p.workout, iv: p.iv, st: p.st, stepLeft: p.stepLeft, target: p.target, ftp, intensity: p.intensity || 100};
-        const future = (fixed && p.status === 'started') ? ahead({...plan, seconds: x1 - last}) : [];
+        const future = (live && x1 > last) ? ahead({...plan, seconds: x1 - last}) : [];
         // the next change of target, even past the window's edge
-        const next = (fixed && p.status === 'started') ? nextChange(ahead({...plan, seconds: 24 * 3600})) : null;
+        const next = live ? nextChange(rest) : null;
         const n = Math.max(1, this.win.smooth);
         const ps = smooth(rows.map((r) => r.w || 0), n);
         const smoothed = rows.map((r, i) => ({ t: r.t, w: ps[i], hr: r.hr, target: r.target }));
@@ -259,7 +288,7 @@ class LiveChart extends HTMLElement {
 
         // the future: the coming targets, fainter, right of a now line, with
         // the time to the next change and its watts at that edge
-        if(fixed && x1 > last) {
+        if(live && x1 > last) {
             const xn = x(last);
             for(const f of future) {
                 const zone = models.ftp.powerToZone(f.w, ftp)?.name ?? 'one';
