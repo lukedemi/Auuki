@@ -51,6 +51,11 @@ import { Device, Status, } from './enums.js';
 // const powerMeter = Connectable({filter: powerMeterFilter});
 // await powerMeter.connect();
 //
+const RECOVER_PAUSE = 1000;    // after a watch that timed out
+const RECOVER_STEP  = 3000;    // after a try that failed at once, times the tries
+const RECOVER_MAX   = 30000;
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
 function Connectable(args = {}) {
     const defaults = {
         name: 'Unknown',
@@ -100,6 +105,8 @@ function Connectable(args = {}) {
         args.onDisconnect ?? ((x) => x),
         defaultOnDisconnect
     );
+    // each try at getting a dropped device back: {tries, ok, reason, since}
+    const onRecover     = args.onRecover ?? ((x) => x);
 
     // Characteristics notify/indicate callbacks
     // onData(), will be attached to the each service measurement characteristic
@@ -203,6 +210,7 @@ function Connectable(args = {}) {
     let signal;
     let _attempt = 0;          // each connect() is one attempt; a stale one's failure is ignored
     let _cancelWatch;          // set while watch() waits for an advertisement
+    let _recovery = 0;         // the dropout recovery running; a bump stops it
 
     // end private state
 
@@ -290,6 +298,8 @@ function Connectable(args = {}) {
 
         const requesting = args.requesting ?? false;
         const watching = args.watching ?? false;
+        // a recovery try reports its failure itself, once, not as a disconnect
+        const quiet = args.quiet ?? false;
 
         // guard
         // stop execution on missuse and notify the developer
@@ -310,6 +320,9 @@ function Connectable(args = {}) {
         }
         // end guard
 
+        // the last connection's listeners go with it, so a later drop fires
+        // one gattserverdisconnected, not one per earlier connection
+        abortController?.abort();
         abortController = new AbortController();
         signal = { signal: abortController.signal };
 
@@ -347,14 +360,17 @@ function Connectable(args = {}) {
             if(attempt !== _attempt) return;   // superseded (a cancelled watch)
             _connected = false;
             _status = Status.disconnected;
-            onConnectFail(e);
+            _lastError = e?.message ?? String(e);
+            if(!quiet) onConnectFail(e);
             console.warn(e);
         }
     }
+    let _lastError = '';
 
     // Stop waiting for a remembered device to advertise, so a tap on the
     // switch can open the chooser instead (this fork, Nov 13, 2026).
     function cancelWatch() {
+        _recovery++;               // and stop a dropout recovery between its tries
         if(!_cancelWatch) return false;
         _cancelWatch();
         _cancelWatch = undefined;
@@ -425,8 +441,11 @@ function Connectable(args = {}) {
     async function watch(deviceId) {
         print.log(`ble: watching: advertisements: for: ${deviceId}`);
 
-        const devices = await navigator.bluetooth.getDevices();
-        const device = devices.find(device => device.id === deviceId);
+        // the device itself when the browser cannot list its devices: a
+        // dropped device is still the object it was
+        const devices = typeof navigator.bluetooth?.getDevices === 'function' ?
+              await navigator.bluetooth.getDevices() : [];
+        const device = devices.find(device => device.id === deviceId) ?? _device;
 
         let resolve;
         let reject;
@@ -490,6 +509,7 @@ function Connectable(args = {}) {
         _connected = false;
         _status = Status.disconnected;
         _autoReconnect = false;
+        _recovery++;
 
         abortController.abort();
 
@@ -499,23 +519,45 @@ function Connectable(args = {}) {
 
     function _onDisconnect() {
         _status = Status.disconnected;
+        _connected = false;
         onDisconnect();
         if(_autoReconnect) onDropout();
     }
 
+    // A device that dropped is looked for until it is back, or until the
+    // rider taps its switch (rider, Dec 14, 2026: "2 of the last 2 times I
+    // paused, my heart rate monitor got disconnected. I think because I
+    // walked out of the room… I should be a little more resilient about
+    // reconnecting these accessories"). Until then one watch of 60 s was
+    // the whole recovery: a strap out of range longer than that (a trip to
+    // the bathroom, to get a tool) stayed gone until a tap in Settings,
+    // 18 minutes of no heart rate on that ride. Now each try waits up to 60
+    // s for the device to advertise (watchAdvertisements), or, where the
+    // browser cannot watch, tries the connection directly and backs off to
+    // one try every 30 s. The switch shows connecting throughout.
     async function onDropout() {
-        print.warn(`ble: dropout: ${_device.name}`);
-
-        if(watchAdvertisementsSupported()) {
-            connect({watching: true, requesting: false});
-        } else {
-            print.log(`:connectable 'watchAdvertisements not supported falling back to device.connect ${_device.name}'`);
-            connect({watching: false, requesting: false});
+        print.warn(`ble: dropout: ${_device?.name}`);
+        const recovery = ++_recovery;
+        const since = Date.now();
+        for(let tries = 1; ; tries++) {
+            if(recovery !== _recovery || !_autoReconnect || _connected) return;
+            const t0 = Date.now();
+            await connect({watching: watchAdvertisementsSupported(), requesting: false, quiet: true});
+            if(_connected) {
+                onRecover({tries, ok: true, since});
+                return;
+            }
+            if(recovery !== _recovery || !_autoReconnect) return;
+            onRecover({tries, ok: false, reason: _lastError, since});
+            // keep showing that it is being looked for
+            onConnecting();
+            const took = Date.now() - t0;
+            await sleep(took > 20000 ? RECOVER_PAUSE : Math.min(RECOVER_MAX, RECOVER_STEP * tries));
         }
     }
 
     function watchAdvertisementsSupported() {
-        return exists(_device.watchAdvertisements);
+        return exists(_device?.watchAdvertisements);
     }
 
     // check what services got collected from the device

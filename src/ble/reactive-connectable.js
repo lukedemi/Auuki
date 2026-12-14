@@ -28,6 +28,7 @@ function ReactiveConnectable(args = {}) {
         onConnected,
         onDisconnect,
         onConnectFail,
+        onRecover,
     });
     // end config
 
@@ -143,6 +144,13 @@ function ReactiveConnectable(args = {}) {
             xf.dispatch(`coreBodyTemperature`, 0);
             xf.dispatch(`skinTemperature`, 0);
         }
+    }
+
+    // a dropped device being looked for: every try, traced (trace.js), so a
+    // ride's file says how long it was gone and how it came back
+    function onRecover({tries, ok, reason, since}) {
+        xf.dispatch('ble:reconnect', {identifier, name: connectable.getName(), try: tries,
+            state: ok ? 'connected' : 'looking', reason, after_s: Math.round((Date.now() - since) / 1000), dropout: true});
     }
 
     function onConnectFail() {

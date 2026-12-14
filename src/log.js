@@ -165,6 +165,15 @@ function start(log) {
         xf.sub(`${id}:connected`, () => setTimeout(() => e('device:connected', {kind: id.split(':')[1], name}), 500));
         xf.sub(`${id}:disconnected`, () => e('device:disconnected', {kind: id.split(':')[1], name}));
     }
+    // a dropped device being looked for (ble/connectable.js): the first
+    // try, every tenth, and the one that got it back
+    xf.sub('ble:reconnect', (r) => {
+        if(!r?.dropout) return;
+        if(r.state === 'connected' || r.try === 1 || r.try % 10 === 0) {
+            e(r.state === 'connected' ? 'device:recovered' : 'device:looking',
+              {kind: r.identifier?.split(':')[1], name: r.name, try: r.try, after_s: r.after_s, reason: r.reason ?? null});
+        }
+    });
     xf.sub('strava:connected', (r) => e('strava:connected', {athlete: r?.athlete?.id ?? null}));
     xf.sub('strava:disconnected', () => e('strava:disconnected'));
     xf.sub('services', (s) => { if('intervals' in (s ?? {})) e(s.intervals ? 'intervals:connected' : 'intervals:disconnected'); });
