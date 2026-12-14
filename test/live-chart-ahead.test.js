@@ -77,3 +77,57 @@ describe('the live chart keeps one axis for the ride', () => {
         expect(hrRange([130], [70, 197])).toEqual([70, 197]);
     });
 });
+
+// Dec 14, 2026: 10 min · 30 min · 1 hr · Ride, Ride looking ahead like the
+// rest, and at the workout's end the now line walking to the right edge.
+import { frame, WINDOWS } from '../src/views/live-chart.js';
+
+describe('the live chart windows', () => {
+    const nowAt = ({from, to}, last) => (last - from) / (to - from);
+
+    test('10 min, 30 min, 1 hr and Ride', () => {
+        expect(WINDOWS.map((w) => w.label)).toEqual(['10 min', '30 min', '1 hr', 'Ride']);
+    });
+
+    test('every window puts now two-thirds across while the workout has time left', () => {
+        for(const w of WINDOWS) {
+            const last = 5400;
+            const f = frame({span: w.s, last, remaining: 3600});
+            expect(nowAt(f, last)).toBeCloseTo(2 / 3);
+        }
+        // Ride covers the whole ride so far
+        const r = frame({span: Infinity, last: 5400, remaining: 3600});
+        expect(r.from).toBe(0);
+        expect(r.to).toBeCloseTo(8100);
+    });
+
+    test('Ride opens like the 10-minute window, then grows from the start', () => {
+        const a = frame({span: Infinity, last: 100, remaining: 3600}), b = frame({span: 600, last: 100, remaining: 3600});
+        expect(a.from).toBeCloseTo(b.from);
+        expect(a.to).toBeCloseTo(b.to);
+        const f = frame({span: Infinity, last: 1200, remaining: 3600});
+        expect(f.from).toBe(0);
+        expect(nowAt(f, 1200)).toBeCloseTo(2 / 3);
+    });
+
+    test('near the end the window stops at the end and now walks right', () => {
+        // 2:25 workout, 2:20 in: 5 minutes left
+        const last = 8400, remaining = 300;
+        // the 10-minute window looks 3:20 ahead, so it is still scrolling
+        expect(nowAt(frame({span: 600, last, remaining}), last)).toBeCloseTo(2 / 3);
+        // the 30-minute window looks 10 minutes ahead: it stops at the end
+        const thirty = frame({span: 1800, last, remaining});
+        expect(thirty).toEqual({from: 6900, to: 8700});
+        expect(nowAt(thirty, last)).toBeCloseTo(5 / 6);
+        // and Ride (it would look 70 minutes ahead)
+        expect(frame({span: Infinity, last, remaining})).toEqual({from: 0, to: 8700});
+        // the last second: now at the right edge
+        expect(nowAt(frame({span: 1800, last: 8699, remaining: 1}), 8699)).toBeCloseTo(1, 2);
+    });
+
+    test('with nothing ahead, the window is all past', () => {
+        expect(frame({span: 3600, last: 7200, remaining: null})).toEqual({from: 3600, to: 7200});
+        expect(frame({span: Infinity, last: 7200, remaining: null})).toEqual({from: 0, to: 7200});
+        expect(frame({span: Infinity, last: 20, remaining: null})).toEqual({from: 0, to: 60});
+    });
+});
