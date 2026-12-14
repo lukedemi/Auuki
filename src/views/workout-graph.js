@@ -4,6 +4,7 @@ import { models } from '../models/models.js';
 import { g } from './graph.js';
 import liveSamples from '../live-samples.js';
 import { smooth, bucket } from './live-chart.js';
+import { barWidths } from './bar-widths.js';
 
 
 
@@ -14,13 +15,6 @@ function powerToHeight(power, powerMax, viewPort) {
         return viewPort.height * 0.14;
     }
     return height;
-}
-
-function intervalToWidth(intervalDuration, totalDuration, totalWidth) {
-    return clamp(1,
-                 totalDuration,
-                 translate(intervalDuration, 0, totalDuration, 0, totalWidth)
-                );
 }
 
 function intervalsToMaxPower(intervals, ftp) {
@@ -41,7 +35,10 @@ function Interval(acc, interval, width, ftp, powerMax, viewPort) {
         const cadence  = step.cadence;
         const slope    = step.slope;
         const duration = step.duration;
-        const width    = 100 / stepsLength;
+        // a step's share of its interval's time (was an equal share each)
+        const width    = (exists(duration) && interval.duration > 0)
+            ? 100 * duration / interval.duration
+            : 100 / stepsLength;
         const height   = powerToHeight(power, powerMax, viewPort);
         const zone     = (models.ftp.powerToZone(power, ftp)).name;
         const infoTime = formatTime({value: duration, format: 'mm:ss'});
@@ -53,24 +50,18 @@ function Interval(acc, interval, width, ftp, powerMax, viewPort) {
 
         return a +
             `<div class="graph--bar zone-${zone}" style="height: ${height}px; width: ${width}%" ${powerAttr} ${cadenceAttr} ${slopeAttr} ${durationAttr}></div>`;
-    }, `<div class="graph--bar-group" style="width: ${width}px;">`) + `</div>`;
+    }, `<div class="graph--bar-group" style="width: ${width}px; flex: none;">`) + `</div>`;
 }
 
 function intervalsToGraph(workout, ftp, viewPort) {
-    const totalWidth    = viewPort.width;
     const intervals     = workout.intervals;
-    const totalDuration = workout.meta.duration;
     const maxPower      = intervalsToMaxPower(intervals, ftp);
+    const drawn         = intervals.filter((interval) => exists(interval.duration));
+    const widths        = barWidths(drawn.map((interval) => interval.duration),
+                                    viewPort.width, globalThis.devicePixelRatio || 1);
 
-    return intervals.reduce((acc, interval) => {
-        let width = 1;
-
-        if(exists(interval.duration)) {
-            width = intervalToWidth(interval.duration, totalDuration, totalWidth);
-            return Interval(acc, interval, width, ftp, maxPower, viewPort);
-        }
-
-        return '';
+    return drawn.reduce((acc, interval, i) => {
+        return Interval(acc, interval, widths[i], ftp, maxPower, viewPort);
     }, '<div class="graph--info--cont"></div>');
 }
 
