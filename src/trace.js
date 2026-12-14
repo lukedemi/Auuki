@@ -235,6 +235,8 @@ function Trace(args = {}) {
         xf.sub('ble:reconnect', (r) => event('ble:reconnect', r));
         xf.sub('db:intensity', (v) => { if(v !== st.intensity) event('intensity', {from: st.intensity, to: v, elapsed: st.elapsed}); st.intensity = v; });
         xf.sub('sound:beep', (r) => event('beep', r));
+        let blocked = null;
+        xf.sub('sound:blocked', (b) => { if(b !== blocked) { blocked = b; event('sound:blocked', {blocked: b, elapsed: st.elapsed}); } });
         xf.sub('interval:extended', (r) => event('interval:extended', r));
         xf.sub('stopwatch:lap', (r) => event('stopwatch:lap', {...r, elapsed: st.elapsed}));
         xf.sub('room:update', (r) => event('room', {temp: r?.temp_f, hum: r?.humidity, co2: r?.co2,
