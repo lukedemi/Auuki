@@ -737,6 +737,11 @@ function PowerMatch(args = {}) {
         xf.sub(`${meterId}:power`,            onMeterPower, signal);
         xf.sub(`${meterId}:disconnected`,     onDisconnect('meter:disconnect'), signal);
         xf.sub(`${trainerId}:disconnected`,   onDisconnect('trainer:disconnect'), signal);
+        // a trainer back from a dropout mid-ride (ble/connectable.js keeps
+        // looking for it) gets the target at once, not at the next change
+        xf.sub(`${trainerId}:connected`, () => {
+            if(watchState === 'started' || watchState === 'paused') send('trainer:reconnect');
+        }, signal);
         xf.sub('db:watchStatus',              onWatchStatus, signal);
         xf.sub('watch:rampback',              onRampback, signal);
         xf.sub('db:stepTime',                 onStepTime, signal);
