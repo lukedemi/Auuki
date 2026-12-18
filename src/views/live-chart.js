@@ -208,7 +208,12 @@ class LiveChart extends HTMLElement {
         xf.sub('db:powerTarget',   keep('target'), signal);
         xf.sub('db:intensity',     keep('intensity'), signal);
         xf.sub('db:workoutStatus', (v) => { this.plan.status = v; this.render(); }, signal);
-        xf.sub('live:sample', () => this.render(), signal);
+        // after the whole tick: watch.js sends the second (live:sample)
+        // before the step's time left, so drawing on the sample showed the
+        // next change one second later than Interval Left (rider, Dec 18,
+        // 2026: "exactly a second different")
+        xf.sub('live:sample', () => this.later(), signal);
+        xf.sub('db:stepTime', () => this.later(), signal);
         xf.sub('db:ftp', (ftp) => { this.ftp = ftp || this.ftp; this.render(); }, signal);
         window.addEventListener('resize', () => this.render(), signal);
         if(typeof ResizeObserver !== 'undefined') {
@@ -221,6 +226,12 @@ class LiveChart extends HTMLElement {
     disconnectedCallback() {
         this.abortController.abort();
         this.observer?.disconnect();
+    }
+
+    later() {
+        if(this.pending) return;
+        this.pending = true;
+        queueMicrotask(() => { this.pending = false; this.render(); });
     }
 
     render() {
@@ -307,11 +318,11 @@ class LiveChart extends HTMLElement {
                 out.push(`<line x1="${xa.toFixed(1)}" x2="${xb.toFixed(1)}" y1="${y(f.w).toFixed(1)}" y2="${y(f.w).toFixed(1)}" style="stroke: var(${ZONE_VAR[zone] ?? '--zone-gray'})" stroke-width="2" stroke-dasharray="4 3" opacity="0.9"/>`);
             }
             if(next) {
-                const label = `${mss(next.from)} → ${next.w ? `${next.w} W` : 'free'}`;
+                const label = `${mss(next.from)} → ${next.w ? `${next.w} W` : 'free'}${next.dur ? ` for ${mss(next.dur)}` : ''}`;
                 if(last + next.from <= x1) {
                     const xe = x(last + next.from);
                     out.push(`<line class="lc--edge" x1="${xe.toFixed(1)}" x2="${xe.toFixed(1)}" y1="0" y2="${H}"/>`);
-                    const right = xe + 5 + 90 <= W;
+                    const right = xe + 5 + 150 <= W;
                     const ty = Math.max(14, Math.min(H - 6, (next.w ? y(next.w) : H) - 6));
                     out.push(`<text class="lc--next" x="${(right ? xe + 5 : xe - 5).toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${right ? 'start' : 'end'}">${label}</text>`);
                 } else {

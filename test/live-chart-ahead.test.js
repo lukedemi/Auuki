@@ -25,7 +25,7 @@ describe('the live chart looks ahead', () => {
         expect(b[2]).toEqual({from: 90, to: 120, w: 125});
         expect(b[3]).toEqual({from: 120, to: 180, w: 300});
         expect(b[4]).toEqual({from: 180, to: 200, w: 125});      // clipped to the window
-        expect(nextChange(b)).toEqual({from: 30, w: 300});
+        expect(nextChange(b)).toEqual({from: 30, w: 300, dur: 60});   // and holds 1:00
     });
 
     test('the step running keeps its live target (a nudge); later steps follow the workout %', () => {
@@ -42,9 +42,9 @@ describe('the live chart looks ahead', () => {
         expect(b[1]).toEqual({from: 15, to: 25, w: 138});
         expect(b[2]).toEqual({from: 25, to: 35, w: 150});
         expect(b).toHaveLength(3);
-        expect(nextChange(b)).toEqual({from: 15, w: 138});
+        expect(nextChange(b)).toEqual({from: 15, w: 138, dur: 10});
         // on the last stair step, the next change is to free riding
-        expect(nextChange(ahead({...base, iv: 3, st: 2, stepLeft: 4, target: 150, seconds: 600}))).toEqual({from: 4, w: 0});
+        expect(nextChange(ahead({...base, iv: 3, st: 2, stepLeft: 4, target: 150, seconds: 600}))).toEqual({from: 4, w: 0, dur: null});
     });
 
     test('nothing loaded, nothing ahead', () => {

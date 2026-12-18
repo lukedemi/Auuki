@@ -18,8 +18,8 @@ describe('LiveSamples', () => {
         xf.dispatch('db:power1s', {power1s: 255});
         xf.dispatch('watch:elapsed', 2);
         expect(ls.all()).toEqual([
-            {t: 1, w: 250, hr: 140, cad: 0, target: 260, bal: null, iv: -1, st: -1},
-            {t: 2, w: 255, hr: 140, cad: 0, target: 260, bal: null, iv: -1, st: -1},
+            {t: 1, w: 250, hr: 140, cad: 0, target: 260, bal: null, iv: -1, st: -1, run: -1},
+            {t: 2, w: 255, hr: 140, cad: 0, target: 260, bal: null, iv: -1, st: -1, run: -1},
         ]);
     });
 

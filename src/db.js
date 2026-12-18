@@ -351,11 +351,21 @@ xf.reg(`ui:volume-up`, (_, db) => {
 xf.reg('workout', (workout, db) => {
     db.workout = models.workout.set(workout);
 });
+// A workout picked while one is running starts from its beginning (rider,
+// Dec 18, 2026: he picked the planned ride 27 s into Endurance 60 min and
+// the workout graph's line jumped ahead: the new workout kept the old one's
+// interval clock, 274 s left of Endurance's 5-minute first interval laid on
+// the planned ride's 10-minute one). watch.js restartWorkout().
+function switched(db) {
+    if(db.workoutStatus === 'started' && !db.groupMode) xf.dispatch('workout:switched');
+}
 xf.reg('ui:workout:select', (id, db) => {
     db.workout = models.workouts.get(db.workouts, id);
+    switched(db);
 });
 xf.reg('ui:planned:select', (id, db) => {
     db.workout = models.planned.get(id);
+    switched(db);
 });
 xf.reg('ui:workout:remove', (id, db) => {
     db.workouts = models.workouts.remove(db.workouts, id);

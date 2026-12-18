@@ -116,6 +116,7 @@ class Watch {
         xf.sub('ui:workoutStart', e => { self.startWorkout();   });
         xf.sub('ui:watchStart',   e => { self.start();          });
         xf.sub('workout:restore', e => { self.restoreWorkout(); });
+        xf.sub('workout:switched', e => { self.restartWorkout(); });
         xf.sub('ui:watchPause',   e => { self.pause();          });
         xf.sub('ui:watchResume',  e => { self.resume();         });
         xf.sub('ui:keep-riding',  e => { self.keepRiding();     });
@@ -347,6 +348,21 @@ class Watch {
         }
 
         self.dispatchTextEvent();
+    }
+    // a workout loaded while another runs (db.js switched()): its own
+    // clocks from its first step; the ride's clock goes on
+    restartWorkout() {
+        if(this.groupMode || !this.isWorkoutStarted() || !exists(this.intervals?.[0])) return;
+        const intervalTime = this.intervals[0].duration ?? 0;
+        const stepTime     = this.intervals[0].steps?.[0]?.duration ?? 0;
+        xf.dispatch('watch:intervalIndex', 0);
+        xf.dispatch('watch:stepIndex',     0);
+        xf.dispatch('workout:started');
+        xf.dispatch('watch:lapDuration',   intervalTime);
+        xf.dispatch('watch:stepDuration',  stepTime);
+        xf.dispatch('watch:lapTime',       intervalTime);
+        xf.dispatch('watch:stepTime',      stepTime);
+        this.dispatchTextEvent();
     }
     restoreWorkout() {
         const self = this;
