@@ -5,6 +5,7 @@ import { g } from './graph.js';
 import liveSamples from '../live-samples.js';
 import { smooth, bucket, hrRange } from './live-chart.js';
 import { barWidths } from './bar-widths.js';
+import { placeSamples } from './graph-place.js';
 
 
 
@@ -27,7 +28,7 @@ function intervalsToMaxPower(intervals, ftp) {
     }, ftp * 1.6);
 }
 
-function Interval(acc, interval, width, ftp, powerMax, viewPort) {
+function Interval(acc, interval, width, ftp, powerMax, viewPort, index = 0) {
     const stepsLength = interval.steps.length;
 
     return acc + interval.steps.reduce((a, step) => {
@@ -50,18 +51,20 @@ function Interval(acc, interval, width, ftp, powerMax, viewPort) {
 
         return a +
             `<div class="graph--bar zone-${zone}" style="height: ${height}px; width: ${width}%" ${powerAttr} ${cadenceAttr} ${slopeAttr} ${durationAttr}></div>`;
-    }, `<div class="graph--bar-group" style="width: ${width}px; flex: none;">`) + `</div>`;
+    }, `<div class="graph--bar-group" data-i="${index}" style="width: ${width}px; flex: none;">`) + `</div>`;
 }
 
 function intervalsToGraph(workout, ftp, viewPort) {
     const intervals     = workout.intervals;
     const maxPower      = intervalsToMaxPower(intervals, ftp);
-    const drawn         = intervals.filter((interval) => exists(interval.duration));
-    const widths        = barWidths(drawn.map((interval) => interval.duration),
+    // each group keeps its interval's index (data-i), so a skipped one never
+    // shifts the rest
+    const drawn         = intervals.map((interval, i) => [interval, i]).filter(([interval]) => exists(interval.duration));
+    const widths        = barWidths(drawn.map(([interval]) => interval.duration),
                                     viewPort.width, globalThis.devicePixelRatio || 1);
 
-    return drawn.reduce((acc, interval, i) => {
-        return Interval(acc, interval, widths[i], ftp, maxPower, viewPort);
+    return drawn.reduce((acc, [interval, i], k) => {
+        return Interval(acc, interval, widths[k], ftp, maxPower, viewPort, i);
     }, '<div class="graph--info--cont"></div>');
 }
 
@@ -128,6 +131,9 @@ class WorkoutGraph extends HTMLElement {
         xf.sub('db:lapTime', this.onLapTime.bind(this), this.signal);
         xf.sub('db:workoutStatus', this.onWorkoutStatus.bind(this), this.signal);
         xf.sub('live:sample', this.drawActual.bind(this), this.signal);
+        this.now = {iv: 0, st: 0, stepLeft: 0};
+        xf.sub('db:stepIndex', (v) => { this.now.st = v; }, this.signal);
+        xf.sub('db:stepTime', (v) => { this.now.stepLeft = v; }, this.signal);
 
         this.addEventListener('mouseover', this.onHover.bind(this), this.signal);
         this.addEventListener('mouseout', this.onMouseOut.bind(this), this.signal);
@@ -211,6 +217,7 @@ class WorkoutGraph extends HTMLElement {
     onIntervalIndex(index) {
         const self = this;
         this.index = index;
+        if(this.now) this.now.iv = index;
         this.progress({index: self.index, dom: self.dom, parent: self, lapTime: self.lapTime});
     }
     onDistance(distance) {
@@ -272,7 +279,9 @@ class WorkoutGraph extends HTMLElement {
             this.dom.info      = this.querySelector('.graph--info--cont');
             this.dom.progress  = this.querySelector('#progress');
             this.dom.active    = this.querySelector('#progress-active');
-            this.dom.intervals = this.querySelectorAll('.graph--bar-group');
+            // indexed by the workout's interval, whatever was drawn
+            this.dom.intervals = [];
+            this.querySelectorAll('.graph--bar-group').forEach((el) => { this.dom.intervals[Number(el.dataset.i)] = el; });
             this.dom.steps     = this.querySelectorAll('.graph--bar');
 
             this.progress({index: self.index, dom: self.dom, parent: self, lapTime: self.lapTime});
@@ -316,26 +325,37 @@ class WorkoutGraph extends HTMLElement {
             return;
         }
 
-        const self = this;
         const box = this.getBoundingClientRect();
         if(!box.width) return;
-        const groups = Array.from(this.dom.intervals).map((el, i) => {
-            const r = el.getBoundingClientRect();
-            return { left: r.left - box.left, width: r.width, dur: self.workout.intervals[i]?.duration ?? 0 };
-        });
+        // the workout's own timeline: each interval's start and end, and the
+        // bar group drawn for it
+        const ivs = this.workout.intervals ?? [];
         const ends = [];
-        groups.reduce((acc, g) => { ends.push(acc + g.dur); return acc + g.dur; }, 0);
+        ivs.reduce((acc, iv) => { const e = acc + (Number(iv.duration) || 0); ends.push(e); return e; }, 0);
         const total = ends[ends.length - 1] || 1;
+        const rects = ivs.map((iv, i) => {
+            const el = this.dom.intervals[i];
+            if(!el) return null;
+            const r = el.getBoundingClientRect();
+            return { left: r.left - box.left, width: r.width };
+        });
 
         const toX = (t) => {
-            if(t >= total) return null;
-            let i = ends.findIndex((e) => t < e);
+            if(t >= total || t < 0) return null;
+            const i = ends.findIndex((e) => t < e);
+            const g = rects[i];
+            if(!g) return null;
             const start = i > 0 ? ends[i - 1] : 0;
-            const g = groups[i];
-            return g.left + g.width * (t - start) / Math.max(1, g.dur);
+            return g.left + g.width * (t - start) / Math.max(1, ends[i] - start);
         };
+        // each second at its step (graph-place.js), in workout order
         const ps = smooth(rows.map((r) => r.w || 0), 10);
-        const pts = rows.map((r, i) => ({ t: r.t, w: ps[i] })).filter((r) => r.t < total);
+        const smoothed = rows.map((r, i) => ({...r, w: ps[i]}));
+        const placed = placeSamples(smoothed, this.workout,
+            {...this.now, running: this.workoutStatus === 'started'})
+            .filter((p) => p.pos < total)
+            .sort((a, b) => a.pos - b.pos);
+        const pts = placed.map((p) => ({ t: p.pos, w: p.row.w, hr: p.row.hr }));
         const cols = Math.max(20, Math.round(box.width / 2));
         const viewPort = { height: this.viewPort.height };
         const h = box.height;
@@ -346,7 +366,7 @@ class WorkoutGraph extends HTMLElement {
         this.dom.actual.setAttribute('points', line.join(' '));
 
         if(!this.dom.hr) return;
-        const hrPts = rows.filter((r) => r.t < total && r.hr > 0);
+        const hrPts = pts.filter((r) => r.hr > 0);
         if(hrPts.length < 2) { this.dom.hr.setAttribute('points', ''); return; }
         // a new ride starts the axis over
         if(!this.hrAxis || rows.length < (this.hrAxisLen ?? 0)) this.hrAxis = [80, 190];

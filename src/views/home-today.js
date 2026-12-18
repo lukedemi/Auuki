@@ -12,7 +12,17 @@
 //                length and a search; a card picks it into the hero
 //
 // Ride loads the hero's workout and goes to the ride screen; pedalling starts
-// it (start-page.js). The upstream lists (planned-list, workout-list) and the
+// it (start-page.js).
+//
+// The hero is always the loaded workout while no ride is running (rider, Dec
+// 18, 2026: "I started pedaling after pulling up the web app, and it started
+// an endurance ride… the ride that was up on screen was my intervals.icu
+// planned ride"). The page loads the library's Endurance 60 min, and the
+// hero showed today's plan above it, with "Start pedalling and it starts
+// itself" under it: pedalling started what was loaded, not what was shown.
+// Now today's plan, or a day or card picked here, is loaded as it becomes
+// the hero; a workout loaded anywhere else (the file import, a group ride)
+// becomes the hero; and during a ride the hero is the ride's workout. The upstream lists (planned-list, workout-list) and the
 // workout-detail pane stay in the page, hidden: they still carry the planned
 // refresh, the file import and the group ride's workout.
 //
@@ -26,6 +36,23 @@ const ZONE_VAR = {
     one: '--zone-gray', two: '--zone-blue', three: '--zone-teal', four: '--zone-green',
     five: '--zone-yellow', six: '--zone-orange', seven: '--zone-red',
 };
+// Which workout the hero shows. picked: {source, id} from this page;
+// chosen: a workout loaded from elsewhere, which outranks today's plan;
+// riding: a ride is running or paused, so the hero is its workout.
+export function heroOf({picked = null, planned = [], library = [], loaded = null, chosen = false, riding = false, today = ''}) {
+    if(riding && loaded?.intervals) return {workout: loaded, source: loaded.meta?.startDateLocal ? 'planned' : 'library', why: 'loaded'};
+    if(picked) {
+        const w = (picked.source === 'planned' ? planned : library).find((x) => String(x.id) === picked.id);
+        if(w) return {workout: w, source: picked.source, why: 'picked'};
+    }
+    if(chosen && loaded?.intervals) return {workout: loaded, source: loaded.meta?.startDateLocal ? 'planned' : 'library', why: 'loaded'};
+    const t = planned.find((w) => (w.meta?.startDateLocal ?? '').slice(0, 10) === today);
+    if(t) return {workout: t, source: 'planned', why: 'today'};
+    if(loaded?.intervals) return {workout: loaded, source: loaded.meta?.startDateLocal ? 'planned' : 'library', why: 'loaded'};
+    if(library[0]) return {workout: library[0], source: 'library', why: 'first'};
+    return null;
+}
+
 const LENGTHS = [['short', '< 45 min', (s) => s < 45 * 60], ['mid', '45–75 min', (s) => s >= 45 * 60 && s <= 75 * 60], ['long', '75 min +', (s) => s > 75 * 60]];
 const DEVICES = [
     ['ble:controllable', 'Trainer'],
@@ -228,7 +255,27 @@ class HomeToday extends HTMLElement {
         this.seconds = new WeakMap();
 
         xf.sub('db:workouts', (w) => { this.library = Array.isArray(w) ? w : []; this.seconds = new WeakMap(); this.renderAll(); }, signal);
-        xf.sub('db:workout', (w) => { this.loaded = w; this.renderHero(); }, signal);
+        this.chosen = false;             // a workout loaded from elsewhere
+        this.syncing = null;             // the id this page asked to load
+        this.watch = 'stopped';
+        // the page's own load settles first: the default workout, then a
+        // restored ride's (db.js dispatches workout:restore after both)
+        this.ready = false;
+        const ready = () => { if(this.ready) return; this.ready = true; this.renderHero(); };
+        xf.sub('workout:restore', ready, signal);
+        setTimeout(ready, 4000);
+        xf.sub('db:workout', (w) => {
+            this.loaded = w;
+            if(this.syncing !== null && String(w?.id) === this.syncing) {
+                this.syncing = null;
+            } else if(this.ready && this.watch === 'stopped') {
+                // loaded somewhere else: that is the choice now
+                this.chosen = true;
+                this.picked = null;
+            }
+            this.renderHero();
+        }, signal);
+        xf.sub('db:watchStatus', (s) => { this.watch = s; this.renderHero(); }, signal);
         xf.sub('db:ftp', (v) => { this.ftp = v; this.seconds = new WeakMap(); this.renderAll(); }, signal);
         xf.sub('action:planned', (a) => { if(a === ':data' || /:wod:(success|fail)$/.test(a)) this.renderAll(); }, signal);
         xf.sub('services', () => this.renderWeek(), signal);
@@ -257,17 +304,18 @@ class HomeToday extends HTMLElement {
 
     // the hero: what was picked, else today's plan, else what is loaded, else the first in the library
     hero() {
-        const planned = this.planned();
-        if(this.picked) {
-            const w = (this.picked.source === 'planned' ? planned : this.library).find((x) => String(x.id) === this.picked.id);
-            if(w) return {workout: w, source: this.picked.source, why: 'picked'};
-        }
-        const today = dayKey(new Date());
-        const t = planned.find((w) => (w.meta?.startDateLocal ?? '').slice(0, 10) === today);
-        if(t) return {workout: t, source: 'planned', why: 'today'};
-        if(this.loaded?.intervals) return {workout: this.loaded, source: this.loaded.meta?.startDateLocal ? 'planned' : 'library', why: 'loaded'};
-        if(this.library[0]) return {workout: this.library[0], source: 'library', why: 'first'};
-        return null;
+        return heroOf({picked: this.picked, planned: this.planned(), library: this.library, loaded: this.loaded,
+            chosen: this.chosen, riding: this.watch !== 'stopped', today: dayKey(new Date())});
+    }
+
+    // load the hero, so pedalling starts what the page shows
+    sync(h) {
+        if(!h || !this.ready || this.watch !== 'stopped') return;
+        if(h.why !== 'today' && h.why !== 'picked') return;
+        const id = String(h.workout.id);
+        if(String(this.loaded?.id) === id || this.syncing === id) return;
+        this.syncing = id;
+        xf.dispatch(h.source === 'planned' ? 'ui:planned:select' : 'ui:workout:select', h.workout.id);
     }
 
     renderAll() { this.renderHero(); this.renderWeek(); this.renderLib(); }
@@ -276,6 +324,7 @@ class HomeToday extends HTMLElement {
         if(!this.$hero) return;
         const h = this.hero();
         this.shown = h;
+        this.sync(h);
         if(!h) { this.$hero.innerHTML = '<div class="ht--empty">Pick a workout below.</div>'; return; }
         const {workout, source, why} = h;
         const meta = workout.meta ?? {};
