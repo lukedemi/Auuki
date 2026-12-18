@@ -31,10 +31,16 @@ function LiveSamples(args = {}) {
         xf.dispatch('live:sample', samples);
     }
 
-    // a reloaded ride: one record a second, in order (models.js Session)
+    // a reloaded ride: one record a second, in order (models.js Session).
+    // Only the data records: with a strap sending R-R intervals each second
+    // also carries an HRV record ({time: [...]}, models.js elapsed()), and
+    // counting those as seconds put a reloaded ride at twice its time on
+    // the workout graph (rider, Dec 18, 2026: the bottom chart's line
+    // "skipped forward as if it were following the total time I'd been in
+    // the app"; 354 records at 177 s).
     function onRestore(records = []) {
         if(samples.length) return;
-        samples = records.map((r, i) => ({ t: i + 1, w: r.power ?? 0, hr: r.heart_rate ?? 0, cad: r.cadence ?? 0, target: 0,
+        samples = records.filter((r) => r && 'timestamp' in r).map((r, i) => ({ t: i + 1, w: r.power ?? 0, hr: r.heart_rate ?? 0, cad: r.cadence ?? 0, target: 0,
             bal: (r.left_right_balance ?? 0xFF) === 0xFF ? null : 100 - (r.left_right_balance & 0x7F) }));
         xf.dispatch('live:sample', samples);
     }
