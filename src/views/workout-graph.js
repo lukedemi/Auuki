@@ -348,9 +348,13 @@ class WorkoutGraph extends HTMLElement {
             const start = i > 0 ? ends[i - 1] : 0;
             return g.left + g.width * (t - start) / Math.max(1, ends[i] - start);
         };
-        // each second at its step (graph-place.js), in workout order
-        const ps = smooth(rows.map((r) => r.w || 0), 10);
-        const smoothed = rows.map((r, i) => ({...r, w: ps[i]}));
+        // each second at its step (graph-place.js), in workout order; only
+        // this workout's seconds when another ran earlier in the ride (a
+        // reloaded ride's seconds carry no run and stay)
+        const cur = rows.reduce((m, r) => (r.run > m ? r.run : m), -1);
+        const mine = cur >= 0 ? rows.filter((r) => r.run === undefined || r.run === cur) : rows;
+        const ps = smooth(mine.map((r) => r.w || 0), 10);
+        const smoothed = mine.map((r, i) => ({...r, w: ps[i]}));
         const placed = placeSamples(smoothed, this.workout,
             {...this.now, running: this.workoutStatus === 'started'})
             .filter((p) => p.pos < total)

@@ -72,3 +72,4 @@ describe('pedalling starts the workout the home page shows', () => {
         expect(heroOf({picked: {source: 'library', id: 'e1'}, planned: [plan], library: [endurance], loaded: other, riding: true, today}).workout.id).toBe('o1');
     });
 });
+

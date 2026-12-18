@@ -4,7 +4,9 @@
 // {t: elapsed s, w: power (the chosen source, 1 s), hr, cad, target: the
 // workout's power target, iv / st: the workout's interval and step that
 // second, -1 when no workout is running — the plan the ride was meant to
-// follow, for the end screen's image}. The live chart in the Graph panel and the actual
+// follow, for the end screen's image; run: which start of a workout this
+// ride the second belongs to, so a workout loaded mid-ride draws only its
+// own seconds on the workout graph}. The live chart in the Graph panel and the actual
 // power drawn over the workout graph both read from here. A new ride (the
 // clock going backwards) starts a fresh buffer; stopping keeps the last one
 // on screen.
@@ -18,6 +20,7 @@ function LiveSamples(args = {}) {
     const latest = { w: 0, hr: 0, cad: 0, target: 0, bal: null, iv: 0, st: 0, workout: 'stopped' };
     // +5 min presses this ride (watch.js ui:interval-extend): {iv, added, t}
     let extensions = [];
+    let run = 0;
 
     function onElapsed(t) {
         if(!exists(t) || t <= 0) return;
@@ -26,7 +29,7 @@ function LiveSamples(args = {}) {
         if(last && t === last.t && samples.length) return;
         const inWorkout = latest.workout === 'started';
         samples.push({ t, w: latest.w ?? 0, hr: latest.hr ?? 0, cad: latest.cad ?? 0, target: latest.target ?? 0, bal: latest.bal,
-                       iv: inWorkout ? latest.iv : -1, st: inWorkout ? latest.st : -1 });
+                       iv: inWorkout ? latest.iv : -1, st: inWorkout ? latest.st : -1, run: inWorkout ? run : -1 });
         if(samples.length > max) samples.shift();
         xf.dispatch('live:sample', samples);
     }
@@ -57,6 +60,7 @@ function LiveSamples(args = {}) {
         xf.sub('db:stepIndex',     (v) => latest.st = v);
         xf.sub('db:workoutStatus', (v) => latest.workout = v);
         xf.sub('watch:elapsed',  onElapsed);
+        xf.sub('workout:started', () => { run += 1; });
     }
 
     return Object.freeze({

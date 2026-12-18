@@ -40,12 +40,14 @@ export function ahead({workout, iv, st, stepLeft, target, ftp, intensity = 100, 
 }
 
 // the first change of target in ahead()'s blocks: a new block, or the gap
-// after the step running (a SIM step, the end of the workout: w 0)
+// after the step running (a SIM step, the end of the workout: w 0). dur:
+// how long the new target holds (rider, Dec 18, 2026: "it'd be nice to know
+// how long the interval is as well"), null for a gap.
 export function nextChange(blocks) {
     if(!blocks.length) return null;
     const first = blocks[0];
-    if(first.from > 0) return {from: first.from, w: first.w};
+    if(first.from > 0) return {from: first.from, w: first.w, dur: first.to - first.from};
     const second = blocks[1];
-    if(second && second.from === first.to) return {from: second.from, w: second.w};
-    return {from: first.to, w: 0};
+    if(second && second.from === first.to) return {from: second.from, w: second.w, dur: second.to - second.from};
+    return {from: first.to, w: 0, dur: null};
 }
