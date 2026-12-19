@@ -1851,6 +1851,23 @@ class SpiralRescueSetting extends AutoPause {
 
 customElements.define('spiral-rescue-setting', SpiralRescueSetting);
 
+// Settings > Rep Make-up: On by default (power-match.js, Dec 19, 2026): a
+// short rep's shortfall at its start is added back over the rest of it
+class RepMakeupSetting extends AutoPause {
+    postInit() {
+        this.effect  = 'sources';
+        this.key     = 'repMakeup';
+        this.state   = true;
+        this.values  = {on: {repMakeup: true}, off: {repMakeup: false}};
+    }
+    onUpdate(value) {
+        this.state = value[this.key] ?? true;
+        this.render();
+    }
+}
+
+customElements.define('rep-makeup-setting', RepMakeupSetting);
+
 // Settings > Power Match Debug: the overlay in power-match-debug.js
 class PowerMatchDebugSetting extends AutoPause {
     postInit() {
