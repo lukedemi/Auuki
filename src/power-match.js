@@ -354,6 +354,49 @@ function PowerMatch(args = {}) {
     let rescue = null;                            // {since, cadence} while the load is let go
     let lowSince = null, highSince = null;
 
+    // Short reps (Dec 19, 2026, rider: "doing 30/15s tomorrow - is there a way
+    // for me to make sure the 30s vo2 intervals actually come in with enough
+    // watts and don't accidentally smooth off too much of the power at the
+    // beginning?"). The lead puts the trainer at the target as the rep starts,
+    // but after a big jump its ERG still sags for a few seconds while the legs
+    // settle: on Dec 14 the steps up from ~150 W lost 40-60 W over their first
+    // 5 s, 8-13 W off a 30 s average. So on a step up of STEP_RAMP_W+ that
+    // lasts MAKEUP_MAX_S or less, what the recorded power has fallen short
+    // since the rep began is added back over the seconds left, so the rep's
+    // average lands on its target: never more than MAKEUP_PCT of it, never
+    // under it (a kick over the target pays the shortfall down first), and
+    // nothing in the last second, which the trainer's lag would hand to the
+    // recovery. Settings > Rep Make-up turns it off (sources.repMakeup).
+    const MAKEUP_MAX_S = args.makeupMaxS ?? 60;
+    const MAKEUP_PCT   = args.makeupPct ?? 0.10;
+    const MAKEUP_MIN_W = args.makeupMinW ?? 3;
+    let rep = null;                               // {to, owed (J), w}
+
+    function repW() {
+        return rep && rep.to === target ? rep.w : 0;
+    }
+
+    // one reading of the recorded power during a rep: true if it sent
+    // each reading counts for the time since the one before it, whichever
+    // rate the power source sends at
+    let powerT = 0;
+    function repPower(power) {
+        const t = now();
+        const dt = Math.min(2, Math.max(0, (t - powerT) / 1000));
+        powerT = t;
+        if(!rep || rep.to !== target) return false;
+        let w = 0;
+        if(watchState === 'started' && !rescue && (sources.repMakeup ?? true) !== false) {
+            rep.owed += (rep.to - power) * dt;
+            const left = plan.stepLeft - 1;       // seconds the trainer can still deliver in
+            if(left > 0) w = Math.min(Math.round(rep.to * MAKEUP_PCT), Math.max(0, Math.round(rep.owed / left)));
+        }
+        if(Math.abs(w - rep.w) < MAKEUP_MIN_W && !(w === 0 && rep.w !== 0)) return false;
+        rep.w = w;
+        send('rep:makeup');
+        return true;
+    }
+
     function eased(value) {
         if(!(value > 0)) return value;
         if(watchState === 'paused' && !rampingBack) return Math.min(value, EASE_FLOOR);
@@ -384,7 +427,7 @@ function PowerMatch(args = {}) {
     function onWatchStatus(state) {
         const was = watchState;
         watchState = state;
-        if(state !== 'started') lead = null;
+        if(state !== 'started') { lead = null; rep = null; }
         if(state !== 'started' && rescue) { rescue = null; lowSince = highSince = null; xf.dispatch('powerMatch:rescue', {on: false, target}); }
         if(state === 'paused' && was !== 'paused') {
             ramp = null;
@@ -411,10 +454,14 @@ function PowerMatch(args = {}) {
         return watchState === 'paused' || !!ramp || !!rescue;
     }
 
+    // what the trainer is steering to: while leading, the next step's
+    // target; in a short rep, the target plus what is owed
+    function goal() {
+        return lead ? lead.to : target + repW();
+    }
+
     function trainerTarget() {
-        // while leading, the goal is the next step's target
-        const goal = lead ? lead.to : target;
-        return eased(enabled ? core.adjust(goal) : goal);
+        return eased(enabled ? core.adjust(goal()) : goal());
     }
 
     function snapshot(event = '') {
@@ -437,6 +484,7 @@ function PowerMatch(args = {}) {
             steady:     Math.round((now() - targetSince) / 1000),
             calm:       calm().k,
             hold:       isHolding(),
+            makeup:     repW(),
         };
     }
 
@@ -543,6 +591,10 @@ function PowerMatch(args = {}) {
         // the step the lead was climbing to has arrived: it is already on its way
         const led = lead && value === lead.to;
         lead = null;
+        // a short step up is a rep: what it falls short is made up inside it
+        rep = was > 0 && value - was >= STEP_RAMP_W && watchState === 'started'
+            && plan.stepLeft > 0 && plan.stepLeft <= MAKEUP_MAX_S
+            ? {to: value, owed: 0, w: 0} : null;
         // a new interval resets the settling; a ramp's small steps (or a +5)
         // do not, so a sloped warm-up is not chased as if every 10 s were a
         // new interval: each step still goes out at the ratio already learned
@@ -610,22 +662,24 @@ function PowerMatch(args = {}) {
 
     function onTrainerPower(power) {
         core.onTrainer(power, now());
+        // Power Match off: the trainer's own reading is what is recorded
+        if(!enabled) repPower(power);
     }
 
     function onMeterPower(power) {
         meterPower = power;
         core.observe(power, now());
+        const madeUp = enabled && repPower(power);
         const c = calm();
         if(isHolding()) {
-            status();
-            record();
+            if(!madeUp) { status(); record(); }
             return;
         }
         core.onMeter(power, now(), c.tau);
         remember();
 
-        if(enabled && target > 0 && core.isReady() && !isEasing()) {
-            const value = core.adjust(target);
+        if(!madeUp && enabled && target > 0 && core.isReady() && !isEasing()) {
+            const value = core.adjust(goal());
             if(shouldCorrect(value - (lastSent ?? target), now() - lastSentT, c, args)) {
                 send('correct');
                 return;
@@ -688,7 +742,7 @@ function PowerMatch(args = {}) {
     const columns = [
         't', 'time', 'event', 'enabled', 'sim', 'ready', 'paired', 'ratio',
         'target', 'sent', 'trainer', 'meter', 'emaTrainer', 'emaMeter', 'source',
-        'steady', 'calm', 'hold',
+        'steady', 'calm', 'hold', 'makeup',
     ];
 
     function fmt(value) {

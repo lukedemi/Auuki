@@ -174,7 +174,7 @@ describe('PowerMatch wiring', () => {
         expect(log.some(r => r.event === 'target')).toBe(true);
 
         const lines = pm.csv().trim().split('\n');
-        expect(lines[0]).toBe('t,time,event,enabled,sim,ready,paired,ratio,target,sent,trainer,meter,emaTrainer,emaMeter,source,steady,calm,hold');
+        expect(lines[0]).toBe('t,time,event,enabled,sim,ready,paired,ratio,target,sent,trainer,meter,emaTrainer,emaMeter,source,steady,calm,hold,makeup');
         expect(lines.length).toBe(log.length + 1);
 
         pm.clear();
@@ -796,5 +796,115 @@ describe('the spiral rescue', () => {
         xf.dispatch('db:watchStatus', {watchStatus: 'paused'});
         expect(pm.isRescuing()).toBe(false);
         expect(rescues[rescues.length - 1]).toMatchObject({on: false});
+    });
+});
+
+// Dec 19, 2026: "is there a way for me to make sure the 30s vo2 intervals
+// actually come in with enough watts and don't accidentally smooth off too
+// much of the power at the beginning?"
+describe('a short rep makes up what its start fell short', () => {
+    let pm, clock, sent, abort;
+    // 3 min at 50%, then 30 s at 345 W / 15 s at 141 W
+    const workout = {intervals: [
+        {steps: [{duration: 180, power: 0.5}]},
+        {steps: [{duration: 30, power: 345 / 282}, {duration: 15, power: 0.5}]},
+    ]};
+    // the Dec 14 155 -> 338 W rep's first 5 s, at 345
+    const sag = [351, 305, 272, 282, 289];
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        clock = 0;
+        sent = [];
+        abort = new AbortController();
+        pm = PowerMatch({now: () => clock});
+        pm.start();
+        xf.sub('trainer:powerTarget', v => sent.push(v), {signal: abort.signal});
+        xf.dispatch('db:sources', {sources: {power: 'ble:powerMeter'}});
+        xf.dispatch('db:ftp', {ftp: 282});
+        xf.dispatch('db:intensity', {intensity: 100});
+        xf.dispatch('db:workout', {workout});
+        xf.dispatch('db:intervalIndex', {intervalIndex: 0});
+        xf.dispatch('db:stepIndex', {stepIndex: 0});
+        xf.dispatch('db:watchStatus', {watchStatus: 'started'});
+        xf.dispatch('db:powerTarget', {powerTarget: 141});
+        run(21);
+    });
+    afterEach(() => { pm.stop(); abort.abort(); jest.useRealTimers(); });
+
+    function run(seconds) {
+        for(let i = 0; i < seconds; i++) { clock += 1000; jest.advanceTimersByTime(1000); }
+    }
+    const last = () => sent[sent.length - 1];
+    // one second of the rep: the time left, then what the pedals did
+    function second(left, power) {
+        xf.dispatch('db:stepTime', {stepTime: left});
+        xf.dispatch('ble:controllable:power', power);
+        xf.dispatch('ble:powerMeter:power', power);
+        run(1);
+    }
+    function startRep(duration, to) {
+        xf.dispatch('db:stepTime', {stepTime: duration});
+        xf.dispatch('db:intervalIndex', {intervalIndex: 1});
+        xf.dispatch('db:stepIndex', {stepIndex: 0});
+        xf.dispatch('db:powerTarget', {powerTarget: to});
+    }
+    // the rep with the sag, then the pedals following what was sent a second late
+    function rideRep(profile = sag) {
+        startRep(30, 345);
+        const rode = [];
+        for(let i = 0; i < 30; i++) {
+            const w = i < profile.length ? profile[i] : last();
+            rode.push(w);
+            second(30 - i, w);
+        }
+        return rode;
+    }
+    const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+    test('the sag is added back and the rep averages its target', () => {
+        const flat = mean(sag.concat(Array(25).fill(345)));
+        expect(flat).toBeLessThan(338);              // what it cost before: ~7 W
+        const rode = rideRep();
+        expect(Math.max(...sent)).toBeGreaterThan(345);
+        expect(Math.max(...sent)).toBeLessThanOrEqual(345 + 35);   // never past +10%
+        expect(mean(rode)).toBeGreaterThan(343);
+        expect(mean(rode)).toBeLessThan(348);
+    });
+
+    test('nothing owed in the last second, and the recovery lands at its own target', () => {
+        rideRep();
+        xf.dispatch('db:stepTime', {stepTime: 15});
+        xf.dispatch('db:stepIndex', {stepIndex: 1});
+        xf.dispatch('db:powerTarget', {powerTarget: 141});
+        expect(last()).toBe(141);
+        second(14, 200);
+        expect(last()).toBe(141);
+    });
+
+    test('a kick over the target pays the shortfall down: no make-up', () => {
+        rideRep([533, 395, 316, 308, 292]);
+        expect(sent.every(w => w <= 345)).toBe(true);
+    });
+
+    test('a long step is not a rep', () => {
+        startRep(180, 345);
+        for(let i = 0; i < 10; i++) second(180 - i, 280);
+        expect(sent.every(w => w <= 345)).toBe(true);
+    });
+
+    test('Settings > Rep Make-up off: the target only', () => {
+        xf.dispatch('db:sources', {sources: {power: 'ble:powerMeter', repMakeup: false}});
+        rideRep();
+        expect(sent.every(w => w <= 345)).toBe(true);
+    });
+
+    test('paused mid-rep: the debt is dropped', () => {
+        startRep(30, 345);
+        for(let i = 0; i < 5; i++) second(30 - i, sag[i]);
+        xf.dispatch('db:watchStatus', {watchStatus: 'paused'});
+        xf.dispatch('db:watchStatus', {watchStatus: 'started'});
+        run(25);
+        expect(last()).toBe(345);
     });
 });
