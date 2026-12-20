@@ -4062,6 +4062,16 @@ and (orientation: landscape) {
     .lap-tile--target .lap-tile--value {
         font-size: 3.2em;
     }
+    /* under Interval Left: 2:10 in · of 8:10 · planned 0:15 */
+    .lap-tile--sub {
+        display: block;
+        margin-top: 0.35em;
+        font-size: 0.85em;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        opacity: 0.7;
+        min-height: 1.2em;
+    }
 
     /* the second tile page and sensors this rider does not use */
     #data-tile--smo2,

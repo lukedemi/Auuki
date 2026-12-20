@@ -631,6 +631,10 @@ class Watch {
 
 // These regs have access to the global db state and can mutate it
 xf.reg('watch:lapDuration',    (time, db) => db.intervalDuration = time);
+// the interval's length as each interval starts (dispatchInterval): never
+// registered upstream, so db.intervalDuration held only what +5 min wrote
+// and the extend counted from 0 (rider, Dec 20, 2026: the lap's "of 8:10")
+xf.reg('watch:intervalDuration', (time, db) => db.intervalDuration = time);
 xf.reg('watch:stepDuration',   (time, db) => db.stepDuration     = time);
 xf.reg('watch:lapTime',        (time, db) => db.lapTime          = time);
 xf.reg('watch:stepTime',       (time, db) => db.stepTime         = time);
