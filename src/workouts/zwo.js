@@ -356,8 +356,10 @@ function IntervalsT(args = {}) {
         const onStep  = OnStep(element);
         const offStep = OffStep(element);
         const steps   = repeat(stepsCount)(function(acc) {
-            acc.push({duration: onStep.duration, steps: [onStep]});
-            acc.push({duration: offStep.duration, steps: [offStep]});
+            // each repeat its own step objects: shared ones grew together
+            // when one was given more time (workouts/extend.js)
+            acc.push({duration: onStep.duration, steps: [{...onStep}]});
+            acc.push({duration: offStep.duration, steps: [{...offStep}]});
             return acc;
         })([]);
 

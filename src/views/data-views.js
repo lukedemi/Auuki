@@ -853,14 +853,14 @@ class IntensityControl extends HTMLElement {
 
 customElements.define('intensity-control', IntensityControl);
 
-// +5 min on the interval being ridden (watch.js extendInterval); enabled
-// while a workout runs
+// +1 / +5 min on the step being ridden (watch.js ui:interval-extend,
+// workouts/extend.js); enabled while a workout runs
 class IntervalExtend extends HTMLElement {
     connectedCallback() {
         this.abortController = new AbortController();
         const signal = { signal: this.abortController.signal };
         const seconds = parseInt(this.getAttribute('seconds') ?? '300');
-        this.innerHTML = `<button type="button" class="interval-extend--btn" title="Add ${seconds / 60} min to this interval (+ key)">+${seconds / 60} min</button>`;
+        this.innerHTML = `<button type="button" class="interval-extend--btn" title="Add ${seconds / 60} min to this interval${seconds === 300 ? ' (+ key)' : ''}">+${seconds / 60} min</button>`;
         this.$btn = this.querySelector('button');
         this.$btn.disabled = true;
         this.$btn.addEventListener('pointerup', (e) => {
@@ -870,7 +870,7 @@ class IntervalExtend extends HTMLElement {
         let status = 'stopped', group = false;
         const set = () => {
             this.$btn.disabled = status !== 'started' || group;
-            this.$btn.title = group ? 'Not in a group ride: everyone rides the same workout' : `Add ${seconds / 60} min to this interval (+ key)`;
+            this.$btn.title = group ? 'Not in a group ride: everyone rides the same workout' : `Add ${seconds / 60} min to this interval${seconds === 300 ? ' (+ key)' : ''}`;
         };
         xf.sub('db:workoutStatus', (st) => { status = st; set(); }, signal);
         xf.sub('db:groupMode', (on) => { group = !!on; set(); }, signal);

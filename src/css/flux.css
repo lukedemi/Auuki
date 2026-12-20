@@ -3810,11 +3810,14 @@ intensity-control.changed .number-input--value {
     font-weight: bold;
 }
 
-/* +5 min on an interval, in its heading */
+/* +1 / +5 min on an interval, in its heading */
 interval-extend {
     display: inline-block;
     vertical-align: middle;
     margin-left: 0.5em;
+}
+interval-extend + interval-extend {
+    margin-left: 0.3em;
 }
 .interval-extend--btn {
     font: inherit;
