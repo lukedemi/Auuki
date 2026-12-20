@@ -23,6 +23,14 @@ describe('Home', () => {
         expect(week([], new Date(2026, 10, 22))[0].key).toBe('2026-11-16');
     });
 
+    test('a day with several workouts carries all of them, in start order', () => {
+        const days = week([
+            {id: 'pm', meta: {name: 'Openers', startDateLocal: '2026-11-18T17:00:00'}},
+            {id: 'am', meta: {name: 'Z2 2hr', startDateLocal: '2026-11-18T09:00:00'}},
+        ], new Date(2026, 10, 18, 10));
+        expect(days[2].workouts.map((w) => w.id)).toEqual(['am', 'pm']);
+    });
+
     test('the library filters by type, length and a search', () => {
         const lib = [
             {id: 1, meta: {name: 'Dijon', category: 'VO2 Max'}, s: 57 * 60},

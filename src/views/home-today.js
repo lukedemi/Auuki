@@ -93,7 +93,8 @@ export function week(planned = [], now = new Date()) {
         const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
         const key = dayKey(d);
         return {name, key, today: key === today, past: key < today,
-                workouts: planned.filter((w) => (w.meta?.startDateLocal ?? '').slice(0, 10) === key)};
+                workouts: planned.filter((w) => (w.meta?.startDateLocal ?? '').slice(0, 10) === key)
+                    .sort((a, b) => String(a.meta?.startDateLocal ?? '').localeCompare(String(b.meta?.startDateLocal ?? '')))};
     });
 }
 
@@ -175,6 +176,10 @@ home-today .ht--day.today .d { color: #3fd08a; opacity: 1; }
 home-today .ht--day .n { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 home-today .ht--day.rest .n { opacity: .5; }
 home-today .ht--day .s { width: 92px; flex: none; }
+home-today .ht--date { display: flex; flex-direction: column; gap: 3px; }
+home-today .ht--date.multi .ht--day:not(.more) { border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
+home-today .ht--date.multi .ht--day.more { border-top-left-radius: 4px; border-top-right-radius: 4px; }
+home-today .ht--date.multi .ht--day.more:not(:last-child) { border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
 home-today .ht--connect { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; cursor: pointer; border: 1px dashed rgba(255,255,255,.2);
     background: none; color: inherit; font: 600 14px system-ui, sans-serif; text-align: left; }
 home-today .ht--connect svg { width: 22px; height: 22px; flex: none; }
@@ -379,12 +384,17 @@ class HomeToday extends HTMLElement {
         const ftp = this.ftpNow();
         const days = week(this.planned());
         this.$week.innerHTML = `<div class="ht--side-head"><span class="ht--kicker">This week</span><button type="button" data-act="refresh" title="Fetch the plan from intervals.icu again">↻</button></div>` +
+            // every workout planned on a day gets its own row (rider, Dec 20,
+            // 2026: "If there are multiple intervals.icu workouts per day, it
+            // needs to show all of them"); the day's name heads the first
             days.map((d) => {
-                const w = d.workouts[0];
-                const cls = ['ht--day', d.today ? 'today' : '', d.past ? 'past' : '', w ? '' : 'rest'].join(' ');
-                return `<button type="button" class="${cls}" ${w ? `data-id="${esc(w.id)}" data-source="planned"` : 'disabled'}>
-                    <span class="d">${d.name}</span><span class="n">${esc(w ? w.meta?.name : 'Rest')}${d.workouts.length > 1 ? ` +${d.workouts.length - 1}` : ''}</span>
+                const rows = d.workouts.length ? d.workouts : [null];
+                return `<div class="ht--date${d.workouts.length > 1 ? ' multi' : ''}">` + rows.map((w, i) => {
+                    const cls = ['ht--day', d.today ? 'today' : '', d.past ? 'past' : '', w ? '' : 'rest', i > 0 ? 'more' : ''].join(' ');
+                    return `<button type="button" class="${cls}" ${w ? `data-id="${esc(w.id)}" data-source="planned"` : 'disabled'}>
+                    <span class="d">${i === 0 ? d.name : ''}</span><span class="n">${esc(w ? w.meta?.name : 'Rest')}</span>
                     ${w ? `<span class="s">${shape(w, ftp, 92, 22, {gap: 0.3})}</span>` : ''}</button>`;
+                }).join('') + '</div>';
             }).join('');
         const shown = this.shown;
         if(shown) this.$week.querySelectorAll('.ht--day').forEach((el) => el.classList.toggle('shown', el.dataset.id === String(shown.workout.id) && shown.source === 'planned'));
