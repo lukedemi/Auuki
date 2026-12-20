@@ -199,6 +199,49 @@ class IntervalTime extends DataView {
 
 customElements.define('interval-time', IntervalTime);
 
+// Under Interval Left: how far into the interval, of how long, and what it
+// was planned at once +1 / +5 min has grown it (rider, Dec 20, 2026: "It
+// would be nice if the lap showed how far into the lap I am in minutes, or
+// at least some way to see how long the original was"). Reads
+// "2:10 in · of 8:10 · planned 0:15".
+export function intervalProgress({duration, left, added = 0} = {}) {
+    if(!(duration > 0) || !Number.isFinite(left)) return '';
+    const mss = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const into = Math.min(duration, Math.max(0, duration - left));
+    const planned = duration - added;
+    return `${mss(into)} in · of ${mss(duration)}` + (added > 0 && planned > 0 ? ` · planned ${mss(planned)}` : '');
+}
+
+class IntervalProgress extends HTMLElement {
+    connectedCallback() {
+        this.abortController = new AbortController();
+        const signal = { signal: this.abortController.signal };
+        this.state = {duration: 0, left: NaN, iv: 0, status: 'stopped'};
+        this.added = new Map();                   // interval index -> seconds added this ride
+        const render = () => {
+            const st = this.state;
+            const text = st.status === 'started' || st.status === 'paused'
+                ? intervalProgress({duration: st.duration, left: st.left, added: this.added.get(st.iv) ?? 0}) : '';
+            if(text !== this.textContent) this.textContent = text;
+        };
+        xf.sub('db:intervalDuration', (v) => { this.state.duration = v; render(); }, signal);
+        xf.sub('db:lapTime',          (v) => { this.state.left = v; render(); }, signal);
+        xf.sub('db:intervalIndex',    (v) => { this.state.iv = v; render(); }, signal);
+        xf.sub('db:workoutStatus',    (v) => { this.state.status = v; render(); }, signal);
+        xf.sub('workout:started',     () => { this.added.clear(); render(); }, signal);
+        xf.sub('interval:extended',   (r) => {
+            if(!r) return;
+            this.added.set(r.interval, (this.added.get(r.interval) ?? 0) + (Number(r.added) || 0));
+            render();
+        }, signal);
+    }
+    disconnectedCallback() {
+        this.abortController.abort();
+    }
+}
+
+customElements.define('interval-progress', IntervalProgress);
+
 class SpeedValue extends DataView {
     postInit() {
         this.measurement = this.getDefaults().measurement;
