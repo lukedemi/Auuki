@@ -642,8 +642,9 @@ xf.reg('watch:intervalIndex', (index, db) => db.intervalIndex    = index);
 // More time on this interval (this fork, Nov 13, 2026, rider: "I want the
 // ability to add time to an interval ... if I'm cooling down and just want
 // a little more time, I should just be able to click a plus button to add
-// 5 minutes at a time"). The time goes on the interval's last step, so a
-// ramp (a cool-down) finishes and then holds its last power; the clocks,
+// 5 minutes at a time"; +1 min beside it, Dec 20, 2026). The time goes on
+// the step being ridden (a ramp's on its last step, so a cool-down finishes
+// and then holds its last power: workouts/extend.js); the clocks,
 // the workout graph and Time Left follow. The workout is copied first so
 // the library's copy is never changed; the ride in progress keeps the
 // longer one through a reload.
@@ -653,12 +654,12 @@ xf.reg('ui:interval-extend', (seconds, db) => {
     // a group ride's workout is the same for everyone, start to finish
     if(db.groupMode) return;
     const i = db.intervalIndex;
-    const res = extendInterval(db.workout, i, add);
+    const res = extendInterval(db.workout, i, add, db.stepIndex);
     if(!res) return;
     db.workout = res.workout;
     xf.dispatch('watch:lapTime',     (db.lapTime ?? 0) + add);
     xf.dispatch('watch:lapDuration', (db.intervalDuration ?? 0) + add);
-    if(db.stepIndex === res.last) {
+    if(db.stepIndex === res.step) {
         xf.dispatch('watch:stepTime',     (db.stepTime ?? 0) + add);
         xf.dispatch('watch:stepDuration', (db.stepDuration ?? 0) + add);
     }
