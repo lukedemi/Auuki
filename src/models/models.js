@@ -1447,6 +1447,14 @@ class PropAccumulator extends MetaProp {
         if(!equals(this.event, '')) {
             xf.sub(`${this.event}`, this.onEvent.bind(this), this.signal);
         }
+        // the lap button starts the lap averages over too (rider, Dec 21,
+        // 2026: "hit the lap button, and it's not changing the power lap
+        // power at all. It just started a timer"). Power Lap, HR Lap and
+        // cadence lap restart from the press; the workout's interval and
+        // the ride file are left as they are (stopwatch.js).
+        if(equals(this.event, 'watch:lap')) {
+            xf.sub('stopwatch:lap', this.onEvent.bind(this), this.signal);
+        }
     }
     updateState(value) {
         if(this.state === 0 && value === 0) {

@@ -6,8 +6,10 @@
 // L starts it at 0:00; each press after that starts a new lap from 0:00 and
 // keeps the one just finished as "last". It counts on the ride's own clock
 // (db:elapsed), so it holds while the ride is paused and never touches the
-// workout: no interval is split or skipped, nothing is recorded. Clicking it
-// puts it away; stopping the ride clears it.
+// workout: no interval is split or skipped, nothing is recorded. Each press
+// starts Power Lap, HR Lap and the cadence lap over (models.js
+// PropAccumulator, Dec 21, 2026). Clicking it puts it away; stopping the
+// ride clears it.
 //
 // Pure state here; the pill is views/lap-stopwatch.js.
 //
