@@ -2,6 +2,7 @@ import { xf, once, } from '../functions.js';
 import { OAuthService, DialogMsg, stateParam, } from './enums.js';
 import stravaDirect from './strava-direct.js';
 import config from './config.js';
+import { stripPausesBlob } from '../fit/strip-pauses.js';
 
 function Strava(args = {}) {
     const serviceName = OAuthService.strava;
@@ -96,7 +97,9 @@ function Strava(args = {}) {
     async function uploadWorkout(record, {quiet = false} = {}) {
         if(stravaDirect.isConnected()) {
             try {
-                const res = await stravaDirect.upload(record.blob, {
+                // Strava counts an indoor ride's pauses as moving time, so its
+                // copy has them taken out of the clock (fit/strip-pauses.js)
+                const res = await stravaDirect.upload(await stripPausesBlob(record.blob), {
                     name: record.summary?.name,
                     description: record.summary?.notes?.trim() || undefined,
                     externalId: `infergno-${record.id ?? record.summary?.id}`,
@@ -109,7 +112,7 @@ function Strava(args = {}) {
                 return ':fail';
             }
         }
-        const blob = record.blob;
+        const blob = await stripPausesBlob(record.blob);
         const workoutName = record.summary?.name ?? 'infERGno ride';
         const url = `${api_uri}/api/strava/upload`;
 
